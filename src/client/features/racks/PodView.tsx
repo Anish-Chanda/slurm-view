@@ -1,13 +1,21 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { NodeGrid } from './NodeGrid.tsx';
 import { RacksGrid } from './RacksGrid.tsx';
 import type { RacksGridControlsProps } from './RacksGrid.tsx';
+import { RackViewToggle } from './RackViewToggle.tsx';
+import type { ViewMode } from './RackViewToggle.tsx';
 import type { ColorMode, LoadScale } from './rack-color.ts';
 import { DEFAULT_RACK_DENSITY } from './rack-density.ts';
 import type { RackDensity } from './rack-density.ts';
 import { allNodes, DEFAULT_RACK_FILTERS, partitionsIn } from './rack-filters.ts';
 import { sortByRackOrder } from './rack-order.ts';
 import type { TopologyNodeDto, TopologyRackDto, TopologyResponse } from '../../../shared/api/v1/topology.ts';
+
+// Lazy chunk: `three` + `@react-three/fiber` are large and tree-shake
+// poorly (milestone-3d-view.md), so nobody who never opens the 3-D toggle
+// downloads them. `vite build` emits this as its own chunk automatically
+// from the dynamic `import()`.
+const RackScene3D = lazy(() => import('./RackScene3D.tsx'));
 
 // Synthetic tab ids alongside each pod's name.
 const COMBINED_TAB = 'combined';
@@ -36,6 +44,10 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
   const [colorMode, setColorMode] = useState<ColorMode>('status');
   const [density, setDensity] = useState<RackDensity>(DEFAULT_RACK_DENSITY);
   const [activeTab, setActiveTab] = useState<SectionTab | null>(null);
+  // 2-D stays the default per milestone-3d-view.md's plan: it's the
+  // accessible fallback (screen readers, no WebGL, prefers-reduced-motion)
+  // and the one every other feature here was already built against.
+  const [viewMode, setViewMode] = useState<ViewMode>('elevation');
 
   const legendNodes = allNodes(topology);
   const selectedNode: TopologyNodeDto | null = legendNodes.find((node) => node.name === selectedName) ?? null;
@@ -125,23 +137,48 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
       </div>
     ) : null;
 
+  // The 3-D scene is a standalone peer of RacksGrid, not something nested
+  // inside it (RackViewToggle picks between them) — it has no equivalent
+  // for the flat node grid (no layout configured / Unplaced tab has no
+  // positions to render in 3-D), so the toggle and the 3-D option only
+  // apply when there are racks to show.
+  const canShow3D = racks.length > 0;
+  const show3D = canShow3D && viewMode === 'scene3d';
+
   return (
     <div>
-      <RacksGrid
-        title={title}
-        racks={racks}
-        flatNodes={!showCombined && activePod === undefined ? topology.unplaced : undefined}
-        flatNodesDescription={
-          !showCombined && activePod === undefined && topology.configured
-            ? 'Reported by Slurm but not in the rack layout.'
-            : undefined
-        }
-        rackHeight={topology.rackHeight}
-        wrap={showCombined}
-        maxRacksPerRow={maxRacksPerRow}
-        tabsSlot={tabsSlot}
-        {...controls}
-      />
+      {canShow3D ? (
+        <div className="mb-2 flex justify-end">
+          <RackViewToggle viewMode={viewMode} onChange={setViewMode} />
+        </div>
+      ) : null}
+      {show3D ? (
+        <Suspense
+          fallback={
+            <div className="flex h-[560px] w-full items-center justify-center rounded-lg bg-slate-900 text-sm text-slate-300">
+              Loading 3-D view…
+            </div>
+          }
+        >
+          <RackScene3D title={title} racks={racks} rackHeight={topology.rackHeight} tabsSlot={tabsSlot} {...controls} />
+        </Suspense>
+      ) : (
+        <RacksGrid
+          title={title}
+          racks={racks}
+          flatNodes={!showCombined && activePod === undefined ? topology.unplaced : undefined}
+          flatNodesDescription={
+            !showCombined && activePod === undefined && topology.configured
+              ? 'Reported by Slurm but not in the rack layout.'
+              : undefined
+          }
+          rackHeight={topology.rackHeight}
+          wrap={showCombined}
+          maxRacksPerRow={maxRacksPerRow}
+          tabsSlot={tabsSlot}
+          {...controls}
+        />
+      )}
       {showCombined ? (
         <NodeGrid
           title="Unplaced nodes"

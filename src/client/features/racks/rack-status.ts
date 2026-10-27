@@ -39,5 +39,26 @@ function rackNodeStatus(node: TopologyNodeDto): RackNodeStatus {
   return 'idle';
 }
 
-export { RACK_NODE_STATUS_CLASSES, RACK_NODE_STATUS_LABELS, RACK_NODE_STATUSES, rackNodeStatus };
+// Same palette as RACK_NODE_STATUS_CLASSES, as literal hex values. The 2-D
+// view can stay on Tailwind utility classes, but the 3-D scene
+// (RackScene3D.tsx) colors `InstancedMesh` instances directly and has no
+// DOM/CSS to apply a class to, so it needs the actual color values —
+// kept hand-in-hand with the classes above rather than parsed out of
+// Tailwind at runtime.
+const RACK_NODE_STATUS_COLORS: Record<RackNodeStatus, string> = {
+  allocated: '#10b981', // emerald-500
+  mixed: '#6ee7b7', // emerald-300
+  idle: '#cbd5e1', // slate-300
+  draining: '#fbbf24', // amber-400
+  down: '#f43f5e', // rose-500
+  'not-in-slurm': '#e2e8f0', // slate-200
+};
+
+export {
+  RACK_NODE_STATUS_CLASSES,
+  RACK_NODE_STATUS_COLORS,
+  RACK_NODE_STATUS_LABELS,
+  RACK_NODE_STATUSES,
+  rackNodeStatus,
+};
 export type { RackNodeStatus };

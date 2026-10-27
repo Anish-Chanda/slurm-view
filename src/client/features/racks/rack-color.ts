@@ -1,4 +1,4 @@
-import { RACK_NODE_STATUS_CLASSES, RACK_NODE_STATUS_LABELS, rackNodeStatus } from './rack-status.ts';
+import { RACK_NODE_STATUS_CLASSES, RACK_NODE_STATUS_COLORS, RACK_NODE_STATUS_LABELS, rackNodeStatus } from './rack-status.ts';
 import type { TopologyLoadThresholds, TopologyNodeDto, TopologyRackDto } from '../../../shared/api/v1/topology.ts';
 
 // Everything the load color mode needs to grade a raw `cpuLoadRatio` into a
@@ -227,6 +227,15 @@ function nodeColorLabel(node: TopologyNodeDto, mode: ColorMode, scale: LoadScale
   return mode === 'status' ? RACK_NODE_STATUS_LABELS[rackNodeStatus(node)] : LOAD_LABELS[loadLegendKey(node, scale)];
 }
 
+// The 3-D scene's equivalent of nodeColorClass/nodeColorStyle combined:
+// since InstancedMesh instances are colored directly (no DOM/CSS), both
+// modes resolve to one concrete color value. Returns a CSS-parseable
+// string (hex or `rgb(...)`) so callers can hand it straight to
+// `THREE.Color`'s `set()`, which accepts either.
+function nodeColor3D(node: TopologyNodeDto, mode: ColorMode, scale: LoadScale): string {
+  return mode === 'status' ? RACK_NODE_STATUS_COLORS[rackNodeStatus(node)] : loadColor(node, scale);
+}
+
 export {
   buildLoadGradient,
   gradeLoadStep,
@@ -237,6 +246,7 @@ export {
   LOAD_UNAVAILABLE_COLOR,
   loadColor,
   loadLegendKey,
+  nodeColor3D,
   nodeColorClass,
   nodeColorLabel,
   nodeColorStyle,

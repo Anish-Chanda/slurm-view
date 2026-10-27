@@ -6,6 +6,14 @@ import userEvent from '@testing-library/user-event';
 import { RacksSection } from '../../src/client/features/racks/RacksSection';
 import type { TopologyNodeDto, TopologyResponse } from '../../src/shared/api/v1/topology';
 
+// jsdom has no WebGL (milestone-3d-view.md's "Testing" section); without
+// this, RackViewToggle's isWebGLAvailable() check logs a noisy "not
+// implemented" error from jsdom on every render in this suite. This suite
+// isn't testing the 2-D/3-D toggle itself (see rack-view-toggle.test.tsx).
+jest.mock('../../src/client/features/racks/webgl-support', () => ({
+  isWebGLAvailable: () => false,
+}));
+
 function okJson(body: unknown): Response {
   return {
     ok: true,
