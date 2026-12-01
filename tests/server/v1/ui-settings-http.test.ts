@@ -36,7 +36,7 @@ describe('GET /api/v1/ui-settings', () => {
         retentionDays: expect.any(Number),
       },
     });
-    // No raw config surface: thresholds, file paths, or merge details.
+    // The response omits thresholds, file paths, and config merge details.
     expect(JSON.stringify(res.body)).not.toContain('threshold');
     expect(JSON.stringify(res.body)).not.toContain('config.d');
   });

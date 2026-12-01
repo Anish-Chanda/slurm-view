@@ -4,9 +4,14 @@ export type { HealthResponse } from './health.js';
 export type { CpuEfficiencyDto, EfficiencyResponse, MemoryEfficiencyDto } from './efficiency.js';
 export type {
   AllocatedResourcesDto,
+  ArrayOverviewDto,
+  ArrayPendingReasonDto,
+  ArrayTaskDto,
+  ArrayTasksResponse,
   GpuBreakdownDto,
   JobDetailsResponse,
   JobDto,
+  JobSummaryDto,
   JobState,
   JobsPaginationDto,
   JobsResponse,
@@ -21,6 +26,10 @@ export type {
   RequiredNodesAnalysisDto,
   ReservationAnalysisDto,
   ArrayThrottleAnalysisDto,
+  AssociationLimitConstraintDto,
+  AssociationLimitStatus,
+  AssociationOverviewDto,
+  AssociationOverviewLevelDto,
   DependencyAnalysisDto,
   DependencyClauseDto,
   DependencyStatus,
@@ -33,6 +42,10 @@ export type {
   ResourceNodeAnalysisDto,
   ResourceShortageDto,
   ResourcesAnalysisDto,
+  RuntimeMinuteConstraintDto,
+  RuntimeMinuteMetric,
+  RuntimeMinuteOverviewDto,
+  RuntimeMinuteOverviewLevelDto,
 } from './pending-analysis.js';
 export type { PartitionsResponse } from './partitions.js';
 export type { UiSettingsResponse, ChartViewPolicy, NavbarViewPolicy } from './ui-settings.js';
