@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../../api/client.ts';
 import { fetchPartitions } from '../../api/partitions.ts';
-import { fetchStats } from '../../api/stats.ts';
 import { fetchUiSettings } from '../../api/ui-settings.ts';
-import { partitionKeys, statsKeys, uiSettingsKeys } from '../../api/query-keys.ts';
+import { partitionKeys, uiSettingsKeys } from '../../api/query-keys.ts';
 import { ErrorPanel } from '../../components/ErrorPanel.tsx';
 import { RefreshWarning } from '../../components/RefreshWarning.tsx';
+import { SnapshotBanner } from '../snapshot/SnapshotBanner.tsx';
+import { useStatsData } from '../snapshot/use-stats-data.ts';
 import { CpuChart } from './CpuChart.tsx';
 import { GpuChart } from './GpuChart.tsx';
 import { MemoryChart } from './MemoryChart.tsx';
@@ -20,7 +21,16 @@ function ChartSkeleton() {
   );
 }
 
-function StatsDashboard() {
+interface StatsDashboardProps {
+  // Dashboard-wide selection from DashboardPage.tsx's SnapshotControls —
+  // null is live. This component doesn't fetch or synthesize anything
+  // itself; useStatsData() (the data layer) resolves what `at` means and
+  // hands back a plain query-shaped result to render. See RacksSection.tsx
+  // for the same pattern applied to Node Status.
+  snapshotAt?: string | null;
+}
+
+function StatsDashboard({ snapshotAt = null }: StatsDashboardProps) {
   const [partition, setPartition] = useState<string | null>(null);
 
   const partitionsQuery = useQuery({
@@ -39,23 +49,14 @@ function StatsDashboard() {
     gcTime: Infinity,
   });
 
-  // No placeholder data: a scope change must show the new scope loading,
-  // never the previous scope's charts under the new partition label.
-  // Same-key background refetches keep existing data naturally.
-  const statsQuery = useQuery({
-    queryKey: statsKeys.detail(partition),
-    queryFn: ({ signal }) => fetchStats(partition, { signal }),
-    staleTime: 15_000,
-    // Explicitly live: cluster stats poll and refresh on remount. Focus
-    // and reconnect refetching stay off via project defaults.
-    refetchInterval: 30_000,
-    refetchOnMount: true,
-  });
+  const stats = useStatsData(partition, snapshotAt);
 
   const partitionsUnavailable =
     partitionsQuery.data === undefined && partitionsQuery.isError;
   const partitionsStale =
     partitionsQuery.data !== undefined && partitionsQuery.isError;
+
+  const isSnapshot = snapshotAt !== null;
 
   const showCpuSecondary = uiSettingsQuery.data?.charts.cpu.showSecondaryLayer ?? false;
   const showGpuSecondary = uiSettingsQuery.data?.charts.gpu.showSecondaryLayer ?? false;
@@ -64,7 +65,7 @@ function StatsDashboard() {
   // effective state so it never promises a ring that is not drawn.
   const showMemorySecondary =
     (uiSettingsQuery.data?.charts.memory.showSecondaryLayer ?? false) &&
-    (statsQuery.data?.memory.allocatedUsedMiB ?? null) !== null;
+    (stats.data?.memory.allocatedUsedMiB ?? null) !== null;
   const uiSettingsFailed =
     uiSettingsQuery.data === undefined && uiSettingsQuery.isError;
   const uiSettingsLoading =
@@ -121,37 +122,42 @@ function StatsDashboard() {
         </p>
       ) : null}
 
-      {statsQuery.data === undefined || uiSettingsLoading ? (
-        statsQuery.isPending || uiSettingsLoading ? (
+      {stats.data === undefined || uiSettingsLoading ? (
+        stats.isPending || uiSettingsLoading ? (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             <ChartSkeleton />
             <ChartSkeleton />
             <ChartSkeleton />
           </div>
         ) : (
-          <ErrorPanel
-            message={errorMessage(statsQuery.error)}
-            onRetry={() => statsQuery.refetch()}
-          />
+          <ErrorPanel message={errorMessage(stats.error)} onRetry={stats.refetch} />
         )
       ) : (
         <div>
           <div className="mb-2 flex items-center justify-end gap-3 text-sm text-gray-600">
-            {statsQuery.isFetching ? <span aria-live="polite">Refreshing…</span> : null}
-            <span>Last updated: {new Date(statsQuery.data.updatedAt).toLocaleTimeString()}</span>
-            <button
-              type="button"
-              className="rounded bg-gray-200 px-3 py-1 hover:bg-gray-300"
-              onClick={() => statsQuery.refetch()}
-            >
-              Refresh
-            </button>
+            {stats.isFetching ? <span aria-live="polite">Refreshing…</span> : null}
+            <span>
+              {isSnapshot ? 'Snapshot of' : 'Last updated:'}{' '}
+              {isSnapshot
+                ? new Date(stats.data.updatedAt).toLocaleString()
+                : new Date(stats.data.updatedAt).toLocaleTimeString()}
+            </span>
+            {!isSnapshot ? (
+              <button
+                type="button"
+                className="rounded bg-gray-200 px-3 py-1 hover:bg-gray-300"
+                onClick={stats.refetch}
+              >
+                Refresh
+              </button>
+            ) : null}
           </div>
-          {statsQuery.isError ? (
+          {isSnapshot ? <SnapshotBanner /> : null}
+          {stats.isError ? (
             <div className="mb-2">
               <RefreshWarning
                 message="Showing previous stats because the latest refresh failed."
-                onRetry={() => statsQuery.refetch()}
+                onRetry={stats.refetch}
               />
             </div>
           ) : null}
@@ -166,7 +172,7 @@ function StatsDashboard() {
                 </p>
               </div>
               <div className="flex flex-1 items-center justify-center p-6">
-                <CpuChart cpu={statsQuery.data.cpu} showSecondaryLayer={showCpuSecondary} />
+                <CpuChart cpu={stats.data.cpu} showSecondaryLayer={showCpuSecondary} />
               </div>
             </div>
             <div className="flex flex-col rounded-lg border bg-white shadow">
@@ -180,7 +186,7 @@ function StatsDashboard() {
               </div>
               <div className="flex flex-1 items-center justify-center p-6">
                 <MemoryChart
-                  memory={statsQuery.data.memory}
+                  memory={stats.data.memory}
                   showSecondaryLayer={showMemorySecondary}
                 />
               </div>
@@ -195,7 +201,7 @@ function StatsDashboard() {
                 </p>
               </div>
               <div className="flex flex-1 items-center justify-center p-6">
-                <GpuChart gpu={statsQuery.data.gpu} showSecondaryLayer={showGpuSecondary} />
+                <GpuChart gpu={stats.data.gpu} showSecondaryLayer={showGpuSecondary} />
               </div>
             </div>
           </div>

@@ -160,7 +160,15 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
             </div>
           }
         >
-          <RackScene3D title={title} racks={racks} rackHeight={topology.rackHeight} tabsSlot={tabsSlot} {...controls} />
+          <RackScene3D
+            title={title}
+            racks={racks}
+            rackHeight={topology.rackHeight}
+            fixtures={topology.fixtures}
+            floorTileMeters={topology.floorTileMeters}
+            tabsSlot={tabsSlot}
+            {...controls}
+          />
         </Suspense>
       ) : (
         <RacksGrid

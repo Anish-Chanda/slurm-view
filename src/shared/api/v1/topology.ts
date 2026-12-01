@@ -44,14 +44,62 @@ export interface TopologyBoxDto {
   height: number;
   /** The layout entry as written, e.g. "nova22-[1-4]". */
   label: string;
+  /**
+   * How the box's face is split between its nodes: `columns` side by side,
+   * `rows` stacked (a 2U Quad is 2 x 2). Nodes fill bottom row first, left
+   * to right as seen from the front.
+   */
+  columns: number;
+  rows: number;
   nodes: TopologyNodeDto[];
+}
+
+/** Which way a rack's (or fixture's) front points on the floor plan. */
+export type TopologyFacing = 'north' | 'east' | 'south' | 'west';
+
+/**
+ * A point on the floor, in meters: `x` grows to the east (right on the
+ * floor plan), `y` grows to the south (down the floor plan).
+ */
+export interface TopologyFloorPosition {
+  x: number;
+  y: number;
+}
+
+/** Physical size in meters: `width` across the front, `depth` front to back. */
+export interface TopologyDimensions {
+  width: number;
+  depth: number;
+  height: number;
 }
 
 export interface TopologyRackDto {
   id: string;
+  /** Display name: the layout's `label`, else the id. */
+  label: string;
   /** Floor-grid cell parsed from ids like "BK31" (row BK, column 31); null otherwise. */
   grid: { row: string; column: number } | null;
+  /**
+   * Center of the rack's footprint: the layout's `position`, else derived
+   * from `grid` and `floor.tileMeters`; null when the rack has neither.
+   */
+  position: TopologyFloorPosition | null;
+  facing: TopologyFacing;
+  dimensions: TopologyDimensions;
   boxes: TopologyBoxDto[];
+}
+
+export type TopologyFixtureKind = 'ups' | 'crac' | 'pdu' | 'pillar' | 'other';
+
+/** Non-compute floor equipment, drawn in the 3-D room for context only. */
+export interface TopologyFixtureDto {
+  id: string;
+  kind: TopologyFixtureKind;
+  label: string;
+  /** Center of the fixture's footprint. */
+  position: TopologyFloorPosition;
+  facing: TopologyFacing;
+  dimensions: TopologyDimensions;
 }
 
 export interface TopologyPodDto {
@@ -67,7 +115,10 @@ export interface TopologyResponse {
   loadThresholds: TopologyLoadThresholds;
   /** Suggested step count for a discretized load display (e.g. the rack view's gradient); see `cpuLoadRatio`. */
   loadGradientSteps: number;
+  /** Raised-floor tile size in meters, the unit floor-grid ids are measured in. */
+  floorTileMeters: number;
   pods: TopologyPodDto[];
+  fixtures: TopologyFixtureDto[];
   /** Nodes Slurm reports that the layout does not place, sorted by name. */
   unplaced: TopologyNodeDto[];
   updatedAt: string;

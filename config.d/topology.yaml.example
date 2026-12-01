@@ -14,17 +14,48 @@
 #     are reported with that grid position.
 #   - Nodes Slurm reports that are not listed here appear as unplaced.
 #   - Only one file may set `topology.pods`; racks are not merged across files.
+#
+# Placement, for the 3-D room view (all optional):
+#   - Floor coordinates are meters. x grows east (right on your floor plan),
+#     y grows south (down your floor plan).
+#   - `position: { x, y }` is the center of a rack's footprint. Without it, a
+#     rack with a floor-grid id is placed at that cell (`floor.tileMeters` per
+#     grid step). A layout where any rack has no position falls back to plain
+#     rows of racks, one row per pod.
+#   - `facing` is the direction the rack front points: north, east, south or west.
+#   - `dimensions: { width, depth, height }` in meters. Per-rack values
+#     override `rackDefaults` key by key.
+#   - `label` is the display name (defaults to the id).
+#   - `chassis: { columns, rows }` sets how a multi-node box splits its face.
+#     A 2U box of four nodes is a 2U Quad (2 x 2) by default; other multi-node
+#     boxes sit side by side.
+#   - `fixtures` are non-compute floor items (ups, crac, pdu, pillar, other),
+#     placed by `position` or `cell`, drawn for context only.
 
 topology:
   rackHeight: 42
+  floor:
+    tileMeters: 0.6096
+  rackDefaults:
+    dimensions: { width: 0.6, depth: 1.07, height: 2.0 }
+    facing: east
   pods:
     - name: Compute
       racks:
         - id: AA01
+          label: "Compute 1"
+          position: { x: 2.0, y: 1.0 }
+          facing: east
           nodes:
             - { name: "node[01-04]", u: 1, height: 2 }
             - { name: node05, u: 4 }
             - { name: node06, u: 5 }
         - id: AA02
+          position: { x: 2.0, y: 1.6 }
+          facing: east
+          dimensions: { depth: 1.2 }
           nodes:
             - { name: gpu01, u: 1, height: 4 }
+            - { name: "gpu[02-04]", u: 5, height: 2, chassis: { columns: 3, rows: 1 } }
+  fixtures:
+    - { id: CRAC-1, kind: crac, position: { x: 5.0, y: 0.6 }, dimensions: { width: 1.8, depth: 1.0, height: 2.0 } }

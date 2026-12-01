@@ -22,6 +22,20 @@ describe('GET /api/v1/ui-settings', () => {
       maxRacksPerRow: expect.any(Number),
       rackOrder: expect.any(Array),
     });
+    expect(res.body.features).toEqual({
+      snapshotHistory: expect.any(Boolean),
+      rackTopologyView: expect.any(Boolean),
+    });
+    expect(res.body.snapshots).toEqual({
+      intervalMinutes: expect.any(Number),
+      retentionDays: expect.any(Number),
+      maxStorageMiB: expect.any(Number),
+      highUsage: {
+        enabled: expect.any(Boolean),
+        minCpuAllocation: expect.any(Number),
+        retentionDays: expect.any(Number),
+      },
+    });
     // No raw config surface: thresholds, file paths, or merge details.
     expect(JSON.stringify(res.body)).not.toContain('threshold');
     expect(JSON.stringify(res.body)).not.toContain('config.d');

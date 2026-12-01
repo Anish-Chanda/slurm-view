@@ -34,16 +34,93 @@ const DEFAULT_RACK_HEIGHT = 42;
 const DEFAULT_MAX_RACKS_PER_ROW = 6;
 const DEFAULT_LOAD_GRADIENT_STEPS = 16;
 
+// Physical placement (Meeting 6, 2026-11-17): racks and floor fixtures
+// can carry their own floor position, footprint and facing, so a site
+// describes its room in this file instead of the client guessing from rack
+// ids. Floor coordinates are meters: `x` grows to the east (right on the
+// floor plan), `y` grows to the south (down the floor plan). A rack's
+// `position` is the center of its footprint; `facing` is the direction its
+// front (cold-aisle side) points.
+const DEFAULT_FLOOR_TILE_METERS = 0.6096; // a 2 ft raised-floor tile
+const DEFAULT_RACK_DIMENSIONS = { width: 0.6, depth: 1.07, height: 2.0 };
+const DEFAULT_RACK_FACING = 'east';
+
+const facingSchema = z.enum(['north', 'east', 'south', 'west']);
+const floorPositionSchema = z.object({
+    x: z.number().finite(),
+    y: z.number().finite()
+}).strict();
+const meterLengthSchema = z.number().positive().max(20);
+const dimensionsSchema = z.object({
+    width: meterLengthSchema,
+    depth: meterLengthSchema,
+    height: meterLengthSchema
+}).strict();
+const partialDimensionsSchema = z.object({
+    width: meterLengthSchema.optional(),
+    depth: meterLengthSchema.optional(),
+    height: meterLengthSchema.optional()
+}).strict();
+const floorGridCellSchema = z.string().regex(/^[A-Za-z]+\d+$/, 'must be a floor-grid cell like "BK31"');
+
+// How a multi-node chassis splits its face: `columns` side by side,
+// `rows` stacked. Omitted, a 2U+ box of exactly four nodes is a 2U Quad
+// (2 x 2: two 1U-tall rows, each cut in half) and anything else sits side
+// by side in one row.
+const chassisSchema = z.object({
+    columns: z.number().int().min(1).max(8),
+    rows: z.number().int().min(1).max(8)
+}).strict();
+
 const topologyBoxSchema = z.object({
     name: z.string().trim().min(1),
     u: z.number().int().min(1),
     height: z.number().int().min(1).default(1),
+    chassis: chassisSchema.optional(),
     verify: z.string().optional()
 }).strict();
 
 const topologyRackSchema = z.object({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'must be 1-32 letters, digits, "_" or "-"'),
+    // Display name; defaults to `id`.
+    label: z.string().trim().min(1).max(64).optional(),
+    // Omitted, the position comes from a floor-grid id ("BK31") via
+    // `floor.tileMeters`; a rack with neither has no floor position.
+    position: floorPositionSchema.optional(),
+    // Per-rack override of `rackDefaults.dimensions`, key by key.
+    dimensions: partialDimensionsSchema.optional(),
+    facing: facingSchema.optional(),
     nodes: z.array(topologyBoxSchema).min(1)
+}).strict();
+
+const fixtureKindSchema = z.enum(['ups', 'crac', 'pdu', 'pillar', 'other']);
+
+// Non-compute floor equipment (UPS, cooling, PDUs, pillars) drawn in the
+// 3-D room for context only. Placed by `position` or by a floor-grid
+// `cell`, exactly one of the two.
+const topologyFixtureSchema = z.object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'must be 1-32 letters, digits, "_" or "-"'),
+    kind: fixtureKindSchema,
+    label: z.string().trim().min(1).max(64).optional(),
+    position: floorPositionSchema.optional(),
+    cell: floorGridCellSchema.optional(),
+    dimensions: dimensionsSchema,
+    facing: facingSchema.optional()
+}).strict().refine((fixture) => (fixture.position === undefined) !== (fixture.cell === undefined), {
+    message: 'set exactly one of position or cell'
+});
+
+const floorSchema = z.object({
+    tileMeters: z.number().positive().max(5).default(DEFAULT_FLOOR_TILE_METERS)
+}).strict();
+
+const rackDefaultsSchema = z.object({
+    dimensions: z.object({
+        width: meterLengthSchema.default(DEFAULT_RACK_DIMENSIONS.width),
+        depth: meterLengthSchema.default(DEFAULT_RACK_DIMENSIONS.depth),
+        height: meterLengthSchema.default(DEFAULT_RACK_DIMENSIONS.height)
+    }).strict().default(DEFAULT_RACK_DIMENSIONS),
+    facing: facingSchema.default(DEFAULT_RACK_FACING)
 }).strict();
 
 const topologyPodSchema = z.object({
@@ -70,7 +147,10 @@ const topologySchema = z.object({
     // the frontend falls back to layout order for anything not listed.
     rackOrder: rackOrderSchema.optional(),
     load: topologyLoadSchema.default({ gradientSteps: DEFAULT_LOAD_GRADIENT_STEPS }),
-    pods: topologyPodsSchema
+    floor: floorSchema.default({ tileMeters: DEFAULT_FLOOR_TILE_METERS }),
+    rackDefaults: rackDefaultsSchema.default({ dimensions: DEFAULT_RACK_DIMENSIONS, facing: DEFAULT_RACK_FACING }),
+    pods: topologyPodsSchema,
+    fixtures: z.array(topologyFixtureSchema).default([])
 }).strict();
 
 type TopologyConfig = z.infer<typeof topologySchema>;
@@ -119,7 +199,22 @@ function validateTopology(topology: TopologyConfig, ctx: z.RefinementCtx): void 
                     unitOwners.set(unit, box.name);
                 }
 
-                for (const nodeName of expandSlurmHostlist(box.name)) {
+                const nodeNames = expandSlurmHostlist(box.name);
+                if (box.chassis && box.chassis.columns * box.chassis.rows < nodeNames.length) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        path: [...boxPath, 'chassis'],
+                        message: `${box.name} has ${nodeNames.length} nodes but chassis ${box.chassis.columns}x${box.chassis.rows} only fits ${box.chassis.columns * box.chassis.rows}`
+                    });
+                }
+                if (box.chassis && box.chassis.rows > box.height) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        path: [...boxPath, 'chassis', 'rows'],
+                        message: `${box.name} stacks ${box.chassis.rows} rows in a ${box.height}U box`
+                    });
+                }
+                for (const nodeName of nodeNames) {
                     const owner = nodeOwners.get(nodeName);
                     if (owner !== undefined) {
                         ctx.addIssue({
@@ -133,10 +228,55 @@ function validateTopology(topology: TopologyConfig, ctx: z.RefinementCtx): void 
             });
         });
     });
+
+    const fixtureIds = new Set<string>();
+    topology.fixtures.forEach((fixture, fixtureIndex) => {
+        if (fixtureIds.has(fixture.id)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['topology', 'fixtures', fixtureIndex, 'id'],
+                message: `fixture ${fixture.id} is listed twice`
+            });
+        }
+        fixtureIds.add(fixture.id);
+    });
 }
 
+// Snapshot history (Meeting 6, 2026-11-17): how often a snapshot is taken,
+// how long and how much of them the store keeps, and the extra
+// "high-usage" snapshots kept past normal retention. There is no store yet
+// (see docs/milestone-shared-cache.md), so today the client-side demo
+// reads these to shape its slider; a real store must honor the same keys.
+const DEFAULT_SNAPSHOTS = {
+    intervalMinutes: 15,
+    retention: { days: 7, maxStorageMiB: 1024 },
+    highUsage: { enabled: true, minCpuAllocation: 0.85, retentionDays: 30 }
+};
+
+const snapshotsSchema = z.object({
+    intervalMinutes: z.number().int().min(1).max(24 * 60).default(DEFAULT_SNAPSHOTS.intervalMinutes),
+    retention: z.object({
+        days: z.number().int().min(1).max(366).default(DEFAULT_SNAPSHOTS.retention.days),
+        maxStorageMiB: z.number().int().min(1).max(1024 * 1024).default(DEFAULT_SNAPSHOTS.retention.maxStorageMiB)
+    }).strict().default(DEFAULT_SNAPSHOTS.retention),
+    highUsage: z.object({
+        enabled: z.boolean().default(DEFAULT_SNAPSHOTS.highUsage.enabled),
+        // Cluster CPU allocation fraction at or above which a snapshot is
+        // marked high-usage.
+        minCpuAllocation: z.number().gt(0).max(1).default(DEFAULT_SNAPSHOTS.highUsage.minCpuAllocation),
+        retentionDays: z.number().int().min(1).max(3660).default(DEFAULT_SNAPSHOTS.highUsage.retentionDays)
+    }).strict().default(DEFAULT_SNAPSHOTS.highUsage)
+}).strict();
+
+type SnapshotsConfig = z.infer<typeof snapshotsSchema>;
+
 const featuresSchema = z.object({
-    snapshotHistory: z.boolean().default(false)
+    snapshotHistory: z.boolean().default(false),
+    // Node Status's rack/3D topology section (PodView, RackScene3D, the
+    // node detail panel incl. its GPU row). User-toggleable from the
+    // Settings page, unlike snapshotHistory above — see
+    // userWritableConfigSchema.
+    rackTopologyView: z.boolean().default(true)
 }).strict();
 
 const runtimeConfigSchema = z.object({
@@ -154,7 +294,8 @@ const runtimeConfigSchema = z.object({
         navbar: navbarSchema
     }).strict(),
     topology: topologySchema.optional(),
-    features: featuresSchema.default({ snapshotHistory: false })
+    features: featuresSchema.default({ snapshotHistory: false, rackTopologyView: true }),
+    snapshots: snapshotsSchema.default(DEFAULT_SNAPSHOTS)
 }).strict().superRefine((value, ctx) => {
     if (value.stats.cpuLoad.thresholds.lowMax >= value.stats.cpuLoad.thresholds.mediumMax) {
         ctx.addIssue({
@@ -165,6 +306,13 @@ const runtimeConfigSchema = z.object({
     }
     if (value.topology) {
         validateTopology(value.topology, ctx);
+    }
+    if (value.snapshots.highUsage.retentionDays < value.snapshots.retention.days) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['snapshots', 'highUsage', 'retentionDays'],
+            message: 'snapshots.highUsage.retentionDays must be at least snapshots.retention.days'
+        });
     }
 });
 
@@ -206,10 +354,31 @@ const runtimeConfigPartialSchema = z.object({
         load: z.object({
             gradientSteps: z.number().int().min(2).max(64).optional()
         }).strict().optional(),
-        pods: topologyPodsSchema.optional()
+        floor: z.object({
+            tileMeters: z.number().positive().max(5).optional()
+        }).strict().optional(),
+        rackDefaults: z.object({
+            dimensions: partialDimensionsSchema.optional(),
+            facing: facingSchema.optional()
+        }).strict().optional(),
+        pods: topologyPodsSchema.optional(),
+        fixtures: z.array(topologyFixtureSchema).optional()
     }).strict().optional(),
     features: z.object({
-        snapshotHistory: z.boolean().optional()
+        snapshotHistory: z.boolean().optional(),
+        rackTopologyView: z.boolean().optional()
+    }).strict().optional(),
+    snapshots: z.object({
+        intervalMinutes: z.number().int().min(1).max(24 * 60).optional(),
+        retention: z.object({
+            days: z.number().int().min(1).max(366).optional(),
+            maxStorageMiB: z.number().int().min(1).max(1024 * 1024).optional()
+        }).strict().optional(),
+        highUsage: z.object({
+            enabled: z.boolean().optional(),
+            minCpuAllocation: z.number().gt(0).max(1).optional(),
+            retentionDays: z.number().int().min(1).max(3660).optional()
+        }).strict().optional()
     }).strict().optional()
 }).strict();
 
@@ -235,6 +404,11 @@ const userWritableConfigSchema = z.object({
             memory: userWritableChartSchema.optional(),
             gpu: userWritableChartSchema.optional()
         }).strict().optional()
+    }).strict().optional(),
+    // snapshotHistory is deliberately absent here — it stays admin-owned,
+    // unlike rackTopologyView.
+    features: z.object({
+        rackTopologyView: z.boolean().optional()
     }).strict().optional()
 }).strict();
 
@@ -530,6 +704,10 @@ function resetRuntimeConfigForTests(): void {
 }
 
 export {
+    DEFAULT_FLOOR_TILE_METERS,
+    DEFAULT_RACK_DIMENSIONS,
+    DEFAULT_RACK_FACING,
+    DEFAULT_SNAPSHOTS,
     DEFAULT_RACK_HEIGHT,
     DEFAULT_MAX_RACKS_PER_ROW,
     DEFAULT_LOAD_GRADIENT_STEPS,
@@ -546,4 +724,4 @@ export {
     runtimeConfigPartialSchema,
     userWritableConfigSchema
 };
-export type { RuntimeConfig, CpuLoadThresholds, TopologyConfig, UserWritableConfig };
+export type { RuntimeConfig, CpuLoadThresholds, SnapshotsConfig, TopologyConfig, UserWritableConfig };

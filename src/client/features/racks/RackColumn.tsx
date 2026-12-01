@@ -52,7 +52,7 @@ function RackColumn({ rack, rackHeight, density, colorMode, loadScale, search, f
         <span className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{podName}</span>
       ) : null}
       <figcaption className="mb-1.5 flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-0.5 text-xs font-semibold tracking-wide text-slate-100 shadow">
-        {rack.id}
+        {rack.label}
         {density === 'compact' ? (
           <span className="font-normal text-slate-400">
             U{range.start}–U{range.end}
@@ -62,7 +62,7 @@ function RackColumn({ rack, rackHeight, density, colorMode, loadScale, search, f
       <div
         className={`flex gap-1 rounded-md border-2 p-1 ${hardwareBorderClass}`}
         role="list"
-        aria-label={`Rack ${rack.id}`}
+        aria-label={`Rack ${rack.label}`}
       >
         <div className="w-1 shrink-0 bg-slate-950" aria-hidden="true" />
         <div className="flex flex-col" style={{ width: RACK_WIDTH_PX[density] }}>

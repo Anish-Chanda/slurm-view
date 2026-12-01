@@ -17,7 +17,9 @@ function toTopologyResponse(result: TopologyResult): TopologyResponse {
     rackHeight: result.rackHeight,
     loadThresholds: result.loadThresholds,
     loadGradientSteps: result.loadGradientSteps,
+    floorTileMeters: result.floorTileMeters,
     pods: result.pods,
+    fixtures: result.fixtures,
     unplaced: result.unplaced,
     updatedAt: result.updatedAt.toISOString(),
   };

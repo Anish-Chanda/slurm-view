@@ -50,18 +50,23 @@ const TOPOLOGY_BODY: TopologyResponse = {
   rackHeight: 42,
   loadThresholds: { lowMax: 0.33, mediumMax: 0.66 },
   loadGradientSteps: 16,
+  floorTileMeters: 0.6096,
+  fixtures: [],
   pods: [
     {
       name: 'Compute',
       racks: [
         {
           id: 'BD31',
+          label: 'BD31', position: null, facing: 'east', dimensions: { width: 0.6, depth: 1.07, height: 2 },
           grid: { row: 'BD', column: 31 },
           boxes: [
             {
               u: 1,
               height: 1,
               label: 'nova1-1',
+              columns: 1,
+              rows: 1,
               // ratio 1.0 against mediumMax 0.66 (extremeMax 1.32): grades
               // to step 12 of 16 (fraction 12/15 ≈ 0.8) → "High load".
               nodes: [node({ name: 'nova1-1', state: 'ALLOCATED', allocCpus: 64, cpuLoadRatio: 1.0 })],
@@ -70,6 +75,8 @@ const TOPOLOGY_BODY: TopologyResponse = {
               u: 3,
               height: 1,
               label: 'nova1-2',
+              columns: 1,
+              rows: 1,
               nodes: [node({ name: 'nova1-2', inSlurm: false, state: null, availability: null })],
             },
           ],
@@ -81,12 +88,15 @@ const TOPOLOGY_BODY: TopologyResponse = {
       racks: [
         {
           id: 'AD46',
+          label: 'AD46', position: null, facing: 'east', dimensions: { width: 0.6, depth: 1.07, height: 2 },
           grid: { row: 'AD', column: 46 },
           boxes: [
             {
               u: 3,
               height: 4,
               label: 'nova2-gpu-1',
+              columns: 1,
+              rows: 1,
               nodes: [node({ name: 'nova2-gpu-1', state: 'MIXED' })],
             },
           ],
@@ -134,10 +144,10 @@ function setupFetchByUrl(uiSettingsTopology: { maxRacksPerRow: number; rackOrder
   return fetchMock;
 }
 
-function renderSection() {
+function renderSection(snapshotAt: string | null = null) {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <RacksSection />
+      <RacksSection snapshotAt={snapshotAt} />
     </QueryClientProvider>,
   );
 }
@@ -384,6 +394,59 @@ describe('RacksSection', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeTruthy();
+  });
+
+  test('whole Node Status section is hidden when features.rackTopologyView is off', async () => {
+    const fetchMock = jest.fn((url: string) => {
+      if (url.includes('ui-settings')) {
+        return Promise.resolve(
+          okJson({
+            charts: {
+              cpu: { showSecondaryLayer: true },
+              memory: { showSecondaryLayer: true },
+              gpu: { showSecondaryLayer: true },
+            },
+            navbar: { enabled: true, title: 'Slurm View', color: '#0f766e' },
+            topology: { maxRacksPerRow: 6, rackOrder: [] },
+            features: { snapshotHistory: false, rackTopologyView: false },
+          }),
+        );
+      }
+      return Promise.resolve(okJson(TOPOLOGY_BODY));
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { container } = renderSection();
+
+    await waitFor(() => expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('ui-settings'))).toBe(true));
+    await waitFor(() => expect(container.querySelector('#node-status')).toBeNull());
+    expect(screen.queryByText('BD31')).toBeNull();
+  });
+
+  // The Current/Snapshot selector itself is no longer owned by this
+  // component — it moved to DashboardPage.tsx so it can drive Resource
+  // Utilization too (see dashboard-page.test.tsx). RacksSection just reacts
+  // to the `snapshotAt` prop it's given.
+  test('snapshotAt null (the default) renders the live view with no snapshot banner', async () => {
+    setupFetch();
+    renderSection(null);
+
+    await waitFor(() => expect(screen.getByText('BD31')).toBeTruthy());
+    expect(screen.queryByText(/Showing a historical snapshot/)).toBeNull();
+    expect(screen.getByText(/Last updated:/)).toBeTruthy();
+  });
+
+  test('a non-null snapshotAt shows the dummy-data banner and synthesized nodes, without a second fetch', async () => {
+    const fetchMock = setupFetch();
+    renderSection('2026-11-10T15:00:00.000Z');
+
+    await waitFor(() => expect(screen.getByText('BD31')).toBeTruthy());
+    expect(screen.getByText(/Showing a historical snapshot/)).toBeTruthy();
+    expect(screen.getByText(/^Snapshot of /)).toBeTruthy();
+    // Still the same nodes/racks — the snapshot is a client-side transform
+    // of the live response, not a different dataset or a second fetch.
+    expect(screen.getByLabelText(/^nova1-1:/)).toBeTruthy();
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]).includes('topology'))).toHaveLength(1);
   });
 
   test('fetch failure surfaces a retryable panel', async () => {

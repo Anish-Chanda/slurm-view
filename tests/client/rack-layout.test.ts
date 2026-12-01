@@ -2,7 +2,7 @@ import { buildRackSegments, compactSegments, occupiedRange } from '../../src/cli
 import type { TopologyBoxDto } from '../../src/shared/api/v1/topology';
 
 function box(u: number, height = 1): TopologyBoxDto {
-  return { u, height, label: `box-${u}`, nodes: [] };
+  return { u, height, label: `box-${u}`, columns: 1, rows: 1, nodes: [] };
 }
 
 describe('buildRackSegments', () => {

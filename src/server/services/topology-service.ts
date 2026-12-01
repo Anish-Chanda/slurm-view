@@ -1,10 +1,23 @@
 import { expandSlurmHostlist } from '../adapters/slurm/hostlist.js';
-import { DEFAULT_LOAD_GRADIENT_STEPS, DEFAULT_RACK_HEIGHT } from '../config/runtime-config.js';
+import {
+  DEFAULT_FLOOR_TILE_METERS,
+  DEFAULT_LOAD_GRADIENT_STEPS,
+  DEFAULT_RACK_DIMENSIONS,
+  DEFAULT_RACK_FACING,
+  DEFAULT_RACK_HEIGHT,
+} from '../config/runtime-config.js';
 import type { TopologyConfig } from '../config/runtime-config.js';
 import { nodeAvailability } from '../models/node.js';
 import type { ClusterNode } from '../models/node.js';
 import type { CpuLoadThresholds } from '../models/stats.js';
-import type { TopologyNodeDto, TopologyPodDto, TopologyRackDto } from '../../shared/api/v1/topology.js';
+import type {
+  TopologyFacing,
+  TopologyFixtureDto,
+  TopologyFloorPosition,
+  TopologyNodeDto,
+  TopologyPodDto,
+  TopologyRackDto,
+} from '../../shared/api/v1/topology.js';
 import type { StatsSource } from './stats-service.js';
 
 // Joins the configured rack layout with one node snapshot. Reads the
@@ -14,7 +27,9 @@ interface TopologyResult {
   rackHeight: number;
   loadThresholds: CpuLoadThresholds;
   loadGradientSteps: number;
+  floorTileMeters: number;
   pods: TopologyPodDto[];
+  fixtures: TopologyFixtureDto[];
   unplaced: TopologyNodeDto[];
   updatedAt: Date;
 }
@@ -27,6 +42,43 @@ function parseRackGrid(rackId: string): TopologyRackDto['grid'] {
     return null;
   }
   return { row: (match[1] ?? '').toUpperCase(), column: Number.parseInt(match[2] ?? '', 10) };
+}
+
+// A floor-grid row letter-code as a strictly increasing index, so row
+// codes order the way the floor plan does: "AA" < "AB" < ... < "AZ" <
+// "BA". Base-26 with A=0.
+function gridRowIndex(row: string): number {
+  let index = 0;
+  for (const char of row.toUpperCase()) {
+    index = index * 26 + (char.charCodeAt(0) - 65);
+  }
+  return index;
+}
+
+// Center of a floor-grid cell, in meters: column -> x (east), row -> y
+// (south), one raised-floor tile per grid step.
+function gridCellPosition(grid: { row: string; column: number }, tileMeters: number): TopologyFloorPosition {
+  return {
+    x: (grid.column + 0.5) * tileMeters,
+    y: (gridRowIndex(grid.row) + 0.5) * tileMeters,
+  };
+}
+
+// A 2U+ box of exactly four nodes is a 2U Quad: two 1U-tall rows, each
+// cut in half (Meeting 6). Anything else sits side by side in one row
+// unless the layout says otherwise.
+function chassisShape(
+  chassis: { columns: number; rows: number } | undefined,
+  nodeCount: number,
+  height: number
+): { columns: number; rows: number } {
+  if (chassis) {
+    return { columns: chassis.columns, rows: chassis.rows };
+  }
+  if (nodeCount === 4 && height >= 2) {
+    return { columns: 2, rows: 2 };
+  }
+  return { columns: Math.max(1, nodeCount), rows: 1 };
 }
 
 // The raw per-allocated-CPU load ratio, unbucketed — callers (the rack
@@ -91,23 +143,52 @@ function buildTopology(
   const placed = new Set<string>();
   const gradientSteps = topology?.load?.gradientSteps ?? DEFAULT_LOAD_GRADIENT_STEPS;
 
+  const tileMeters = topology?.floor?.tileMeters ?? DEFAULT_FLOOR_TILE_METERS;
+  const defaultDimensions = topology?.rackDefaults?.dimensions ?? DEFAULT_RACK_DIMENSIONS;
+  const defaultFacing: TopologyFacing = topology?.rackDefaults?.facing ?? DEFAULT_RACK_FACING;
+
   const pods: TopologyPodDto[] = (topology?.pods ?? []).map((pod) => ({
     name: pod.name,
-    racks: pod.racks.map((rack) => ({
-      id: rack.id,
-      grid: parseRackGrid(rack.id),
-      boxes: rack.nodes.map((box) => ({
-        u: box.u,
-        height: box.height,
-        label: box.name,
-        nodes: expandSlurmHostlist(box.name).map((name) => {
-          placed.add(name);
-          const node = byName.get(name);
-          return node ? toTopologyNode(node) : missingTopologyNode(name);
+    racks: pod.racks.map((rack) => {
+      const grid = parseRackGrid(rack.id);
+      return {
+        id: rack.id,
+        label: rack.label ?? rack.id,
+        grid,
+        position: rack.position ?? (grid ? gridCellPosition(grid, tileMeters) : null),
+        facing: rack.facing ?? defaultFacing,
+        dimensions: { ...defaultDimensions, ...rack.dimensions },
+        boxes: rack.nodes.map((box) => {
+          const nodes = expandSlurmHostlist(box.name).map((name) => {
+            placed.add(name);
+            const node = byName.get(name);
+            return node ? toTopologyNode(node) : missingTopologyNode(name);
+          });
+          return {
+            u: box.u,
+            height: box.height,
+            label: box.name,
+            ...chassisShape(box.chassis, nodes.length, box.height),
+            nodes,
+          };
         }),
-      })),
-    })),
+      };
+    }),
   }));
+
+  const fixtures: TopologyFixtureDto[] = (topology?.fixtures ?? []).map((fixture) => {
+    const cell = fixture.cell !== undefined ? parseRackGrid(fixture.cell) : null;
+    return {
+      id: fixture.id,
+      kind: fixture.kind,
+      label: fixture.label ?? fixture.id,
+      // The schema requires exactly one of position/cell, and `cell` is
+      // pattern-checked, so one of these is always set.
+      position: fixture.position ?? gridCellPosition(cell!, tileMeters),
+      facing: fixture.facing ?? 'south',
+      dimensions: fixture.dimensions,
+    };
+  });
 
   const unplaced = nodes
     .filter((node) => !placed.has(node.name))
@@ -119,7 +200,9 @@ function buildTopology(
     rackHeight: topology?.rackHeight ?? DEFAULT_RACK_HEIGHT,
     loadThresholds: thresholds,
     loadGradientSteps: gradientSteps,
+    floorTileMeters: tileMeters,
     pods,
+    fixtures,
     unplaced,
   };
 }
@@ -140,5 +223,5 @@ class TopologyService {
   }
 }
 
-export { TopologyService, buildTopology, parseRackGrid };
+export { TopologyService, buildTopology, chassisShape, gridCellPosition, gridRowIndex, parseRackGrid };
 export type { TopologyResult };

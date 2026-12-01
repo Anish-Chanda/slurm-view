@@ -27,6 +27,12 @@ const uiSettingsUpdateBodySchema = z
       })
       .strict()
       .optional(),
+    features: z
+      .object({
+        rackTopologyView: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -47,6 +53,16 @@ function toUiSettingsResponse(): UiSettingsResponse {
       maxRacksPerRow: config.topology?.maxRacksPerRow ?? DEFAULT_MAX_RACKS_PER_ROW,
       rackOrder: config.topology?.rackOrder ?? [],
     },
+    features: {
+      snapshotHistory: config.features.snapshotHistory,
+      rackTopologyView: config.features.rackTopologyView,
+    },
+    snapshots: {
+      intervalMinutes: config.snapshots.intervalMinutes,
+      retentionDays: config.snapshots.retention.days,
+      maxStorageMiB: config.snapshots.retention.maxStorageMiB,
+      highUsage: { ...config.snapshots.highUsage },
+    },
   };
 }
 
@@ -60,6 +76,9 @@ function toConfigUpdate(body: UiSettingsUpdateRequest): Record<string, unknown> 
   }
   if (body.charts) {
     update.ui = { charts: body.charts };
+  }
+  if (body.features) {
+    update.features = body.features;
   }
   return update;
 }

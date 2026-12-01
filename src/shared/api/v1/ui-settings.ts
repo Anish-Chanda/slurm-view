@@ -23,6 +23,30 @@ export interface TopologyViewPolicy {
   rackOrder: string[];
 }
 
+// On/off switches for whole sections of UI. snapshotHistory is admin-owned
+// (see `features.snapshotHistory` in runtime-config.ts and docs/meeting5.md);
+// rackTopologyView is user-toggleable, like topology.maxRacksPerRow below —
+// see UiSettingsUpdateRequest.
+export interface FeatureFlagsViewPolicy {
+  snapshotHistory: boolean;
+  rackTopologyView: boolean;
+}
+
+// Snapshot-history policy (config `snapshots`, Meeting 6): the capture
+// interval the history slider steps by, how far back regular snapshots
+// reach, the store's size cap, and the extra high-usage snapshots kept
+// past regular retention. Admin-owned, like features.snapshotHistory.
+export interface SnapshotsViewPolicy {
+  intervalMinutes: number;
+  retentionDays: number;
+  maxStorageMiB: number;
+  highUsage: {
+    enabled: boolean;
+    minCpuAllocation: number;
+    retentionDays: number;
+  };
+}
+
 export interface UiSettingsResponse {
   charts: {
     cpu: ChartViewPolicy;
@@ -31,6 +55,8 @@ export interface UiSettingsResponse {
   };
   navbar: NavbarViewPolicy;
   topology: TopologyViewPolicy;
+  features: FeatureFlagsViewPolicy;
+  snapshots: SnapshotsViewPolicy;
 }
 
 // Body accepted by PATCH /api/v1/ui-settings. Every field is optional —
@@ -48,5 +74,8 @@ export interface UiSettingsUpdateRequest {
     cpu?: { showSecondaryLayer?: boolean };
     memory?: { showSecondaryLayer?: boolean };
     gpu?: { showSecondaryLayer?: boolean };
+  };
+  features?: {
+    rackTopologyView?: boolean;
   };
 }

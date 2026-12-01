@@ -6,7 +6,7 @@ import type { NodeSnapshot } from '../../../src/server/cache/nodes-cache.js';
 import type { TopologyConfig } from '../../../src/server/config/runtime-config.js';
 import { DEFAULT_CPU_LOAD_THRESHOLDS } from '../../../src/server/services/stats-service.js';
 import type { StatsSource } from '../../../src/server/services/stats-service.js';
-import { TopologyService, parseRackGrid } from '../../../src/server/services/topology-service.js';
+import { TopologyService, chassisShape, gridCellPosition, gridRowIndex, parseRackGrid } from '../../../src/server/services/topology-service.js';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
 const CAPTURED_AT = new Date('2026-10-07T12:00:00.000Z');
@@ -150,6 +150,91 @@ describe('TopologyService.getTopology', () => {
 
     expect(result.pods[0]!.racks[0]!.grid).toEqual({ row: 'AD', column: 46 });
     expect(result.pods[1]!.racks[0]!.grid).toBeNull();
+  });
+});
+
+describe('rack placement', () => {
+  const PLACED: TopologyConfig = {
+    rackHeight: 42,
+    floor: { tileMeters: 0.5 },
+    rackDefaults: { dimensions: { width: 0.6, depth: 1.07, height: 2 }, facing: 'east' },
+    fixtures: [
+      { id: 'CRAC-1', kind: 'crac', cell: 'A2', dimensions: { width: 1.8, depth: 1, height: 2 } },
+      { id: 'P-1', kind: 'pillar', label: 'Pillar', position: { x: 3, y: 4 }, facing: 'west', dimensions: { width: 0.3, depth: 0.3, height: 3 } },
+    ],
+    pods: [
+      {
+        name: 'Compute',
+        racks: [
+          { id: 'B3', nodes: [{ name: 'cpu01', u: 1, height: 1 }] },
+          {
+            id: 'rack-a',
+            label: 'Rack A',
+            position: { x: 10, y: 20 },
+            facing: 'north',
+            dimensions: { depth: 1.2 },
+            nodes: [{ name: 'gpu[01-02]', u: 1, height: 2 }],
+          },
+          { id: 'rack-b', nodes: [{ name: 'down01', u: 1, height: 1 }] },
+        ],
+      },
+    ],
+  } as unknown as TopologyConfig;
+
+  test('a floor-grid id places the rack at its cell center, with the defaults', async () => {
+    const rack = (await serviceFor(PLACED).getTopology()).pods[0]!.racks[0]!;
+    expect(rack).toMatchObject({
+      label: 'B3',
+      position: { x: 1.75, y: 0.75 },
+      facing: 'east',
+      dimensions: { width: 0.6, depth: 1.07, height: 2 },
+    });
+  });
+
+  test('an explicit position, facing, label and partial dimensions win', async () => {
+    const rack = (await serviceFor(PLACED).getTopology()).pods[0]!.racks[1]!;
+    expect(rack).toMatchObject({
+      label: 'Rack A',
+      position: { x: 10, y: 20 },
+      facing: 'north',
+      dimensions: { width: 0.6, depth: 1.2, height: 2 },
+    });
+  });
+
+  test('a rack with neither a position nor a grid id has no position', async () => {
+    expect((await serviceFor(PLACED).getTopology()).pods[0]!.racks[2]!.position).toBeNull();
+  });
+
+  test('fixtures resolve from a cell or a position', async () => {
+    const result = await serviceFor(PLACED).getTopology();
+    expect(result.floorTileMeters).toBe(0.5);
+    expect(result.fixtures).toEqual([
+      { id: 'CRAC-1', kind: 'crac', label: 'CRAC-1', position: { x: 1.25, y: 0.25 }, facing: 'south', dimensions: { width: 1.8, depth: 1, height: 2 } },
+      { id: 'P-1', kind: 'pillar', label: 'Pillar', position: { x: 3, y: 4 }, facing: 'west', dimensions: { width: 0.3, depth: 0.3, height: 3 } },
+    ]);
+  });
+
+  test('gridRowIndex orders row codes the way the floor plan does', () => {
+    expect(gridRowIndex('AA')).toBeLessThan(gridRowIndex('AB'));
+    expect(gridRowIndex('AZ')).toBeLessThan(gridRowIndex('BA'));
+    expect(gridCellPosition({ row: 'A', column: 0 }, 1)).toEqual({ x: 0.5, y: 0.5 });
+  });
+});
+
+describe('chassisShape', () => {
+  test('four nodes in 2U+ are a 2U Quad: two rows, each cut in half', () => {
+    expect(chassisShape(undefined, 4, 2)).toEqual({ columns: 2, rows: 2 });
+  });
+
+  test('other multi-node boxes sit side by side', () => {
+    expect(chassisShape(undefined, 3, 2)).toEqual({ columns: 3, rows: 1 });
+    expect(chassisShape(undefined, 2, 2)).toEqual({ columns: 2, rows: 1 });
+    expect(chassisShape(undefined, 4, 1)).toEqual({ columns: 4, rows: 1 });
+    expect(chassisShape(undefined, 1, 4)).toEqual({ columns: 1, rows: 1 });
+  });
+
+  test('an explicit chassis wins', () => {
+    expect(chassisShape({ columns: 2, rows: 2 }, 3, 2)).toEqual({ columns: 2, rows: 2 });
   });
 });
 

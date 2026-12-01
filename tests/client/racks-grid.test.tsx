@@ -6,7 +6,7 @@ import { DEFAULT_RACK_FILTERS } from '../../src/client/features/racks/rack-filte
 import type { TopologyRackDto } from '../../src/shared/api/v1/topology';
 
 function rack(id: string): TopologyRackDto {
-  return { id, grid: null, boxes: [] };
+  return { id, label: id, grid: null, position: null, facing: 'east', dimensions: { width: 0.6, depth: 1.07, height: 2 }, boxes: [] };
 }
 
 function renderGrid(props: Partial<Parameters<typeof RacksGrid>[0]> = {}) {

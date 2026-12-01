@@ -70,6 +70,9 @@ describe('runtime config topology', () => {
             rackHeight: 42,
             maxRacksPerRow: 6,
             load: { gradientSteps: 16 },
+            floor: { tileMeters: 0.6096 },
+            rackDefaults: { dimensions: { width: 0.6, depth: 1.07, height: 2.0 }, facing: 'east' },
+            fixtures: [],
             pods: [{
                 name: 'Compute',
                 racks: [{
@@ -90,6 +93,104 @@ describe('runtime config topology', () => {
         const topology = load(dir).topology;
 
         expect(topology.pods[0].racks.map((rack) => rack.id)).toEqual(['AA01', 'AA02']);
+    });
+
+    test('accepts rack placement, dimensions, facing, label, chassis and fixtures', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', [
+            'topology:',
+            '  rackDefaults:',
+            '    dimensions: { width: 0.7 }',
+            '    facing: west',
+            '  pods:',
+            '    - name: Compute',
+            '      racks:',
+            '        - id: AA01',
+            '          label: First rack',
+            '          position: { x: 1.5, y: 2.25 }',
+            '          facing: north',
+            '          dimensions: { height: 2.2 }',
+            '          nodes:',
+            '            - { name: "node[01-03]", u: 1, height: 2, chassis: { columns: 2, rows: 2 } }',
+            '  fixtures:',
+            '    - { id: CRAC-1, kind: crac, cell: AA20, dimensions: { width: 1.8, depth: 1.0, height: 2.0 } }',
+            '    - { id: P-1, kind: pillar, position: { x: 0, y: 0 }, dimensions: { width: 0.3, depth: 0.3, height: 3 } }'
+        ].join('\n'));
+
+        const topology = load(dir).topology;
+
+        expect(topology.rackDefaults).toEqual({ dimensions: { width: 0.7, depth: 1.07, height: 2.0 }, facing: 'west' });
+        expect(topology.pods[0].racks[0]).toMatchObject({
+            label: 'First rack',
+            position: { x: 1.5, y: 2.25 },
+            facing: 'north',
+            dimensions: { height: 2.2 }
+        });
+        expect(topology.pods[0].racks[0].nodes[0].chassis).toEqual({ columns: 2, rows: 2 });
+        expect(topology.fixtures.map((fixture) => fixture.id)).toEqual(['CRAC-1', 'P-1']);
+    });
+
+    test('rejects an unknown facing', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', topologyYaml([
+            '        - id: AA01',
+            '          facing: up',
+            '          nodes:',
+            '            - { name: node01, u: 1 }'
+        ]));
+
+        expect(() => load(dir)).toThrow(/facing/);
+    });
+
+    test('rejects a chassis too small for its nodes', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', topologyYaml([
+            '        - id: AA01',
+            '          nodes:',
+            '            - { name: "node[01-04]", u: 1, height: 2, chassis: { columns: 3, rows: 1 } }'
+        ]));
+
+        expect(() => load(dir)).toThrow(/only fits 3/);
+    });
+
+    test('rejects a chassis with more rows than rack units', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', topologyYaml([
+            '        - id: AA01',
+            '          nodes:',
+            '            - { name: "node[01-02]", u: 1, height: 1, chassis: { columns: 1, rows: 2 } }'
+        ]));
+
+        expect(() => load(dir)).toThrow(/stacks 2 rows in a 1U box/);
+    });
+
+    test('a fixture needs exactly one of position or cell', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', topologyYaml([
+            '        - id: AA01',
+            '          nodes:',
+            '            - { name: node01, u: 1 }'
+        ], [
+            '  fixtures:',
+            '    - { id: UPS-1, kind: ups, dimensions: { width: 2, depth: 1, height: 2 } }'
+        ]));
+
+        expect(() => load(dir)).toThrow(/exactly one of position or cell/);
+    });
+
+    test('rejects a fixture listed twice', () => {
+        const dir = configDir();
+        writeConfigFile(dir, 'topology.yaml', topologyYaml([
+            '        - id: AA01',
+            '          nodes:',
+            '            - { name: node01, u: 1 }'
+        ], [
+            '  fixtures:',
+            '    - { id: UPS-1, kind: ups, cell: AA1, dimensions: { width: 2, depth: 1, height: 2 } }',
+            '    - { id: UPS-1, kind: ups, cell: AA5, dimensions: { width: 2, depth: 1, height: 2 } }'
+        ]));
+
+        expect(() => load(dir)).toThrow(/fixture UPS-1 is listed twice/);
     });
 
     test('rejects unknown keys in a box', () => {

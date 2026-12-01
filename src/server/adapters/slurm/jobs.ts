@@ -13,7 +13,7 @@ import type { GpuRequest } from '../../models/job.js';
 import type { Job } from '../../models/job.js';
 
 const JOBS_COMMAND_TIMEOUT_MS = 20_000;
-const JOBS_COMMAND_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
+const JOBS_COMMAND_MAX_BUFFER_BYTES = 128 * 1024 * 1024;
 
 function cleanString(input: unknown): string | null {
   if (typeof input !== 'string') {

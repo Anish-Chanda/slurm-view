@@ -37,6 +37,7 @@ function SettingsPage() {
 
   const [maxRacksPerRow, setMaxRacksPerRow] = useState<number>(6);
   const [rackOrder, setRackOrder] = useState<string[]>([]);
+  const [rackTopologyView, setRackTopologyView] = useState<boolean>(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -47,6 +48,7 @@ function SettingsPage() {
     if (uiSettingsQuery.data && saveState === 'idle') {
       setMaxRacksPerRow(uiSettingsQuery.data.topology.maxRacksPerRow);
       setRackOrder(uiSettingsQuery.data.topology.rackOrder);
+      setRackTopologyView(uiSettingsQuery.data.features.rackTopologyView);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiSettingsQuery.data]);
@@ -65,10 +67,12 @@ function SettingsPage() {
     try {
       const response = await updateUiSettings({
         topology: { maxRacksPerRow, rackOrder: orderedRackIds },
+        features: { rackTopologyView },
       });
       queryClient.setQueryData(uiSettingsKeys.detail, response);
       setRackOrder(response.topology.rackOrder);
       setMaxRacksPerRow(response.topology.maxRacksPerRow);
+      setRackTopologyView(response.features.rackTopologyView);
       setSaveState('saved');
     } catch (error) {
       setSaveState('error');
@@ -80,6 +84,7 @@ function SettingsPage() {
     if (!uiSettingsQuery.data) return;
     setMaxRacksPerRow(uiSettingsQuery.data.topology.maxRacksPerRow);
     setRackOrder(uiSettingsQuery.data.topology.rackOrder);
+    setRackTopologyView(uiSettingsQuery.data.features.rackTopologyView);
     setSaveState('idle');
     setSaveError(null);
   }
@@ -102,6 +107,22 @@ function SettingsPage() {
           </div>
         ) : (
           <div className="mt-8 space-y-8">
+            <section className="rounded-lg border border-gray-200 bg-white p-5">
+              <h2 className="text-lg font-medium">Node Status section</h2>
+              <p className="mt-1 text-sm text-gray-600">
+                Show the rack/3D topology view (layout, node detail panel, GPU counts) on the dashboard.
+              </p>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={rackTopologyView}
+                  onChange={(event) => setRackTopologyView(event.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300"
+                />
+                Show rack/3D topology view
+              </label>
+            </section>
+
             <section className="rounded-lg border border-gray-200 bg-white p-5">
               <h2 className="text-lg font-medium">Rack row width</h2>
               <p className="mt-1 text-sm text-gray-600">

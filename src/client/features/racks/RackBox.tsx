@@ -14,20 +14,29 @@ interface RackBoxProps {
   onSelect: (node: TopologyNodeDto) => void;
 }
 
-// One physical box (one line in racks.yaml): a single node, or several
-// sharing the box when the layout entry is a hostlist (e.g. a 4-node
-// chassis). Each node gets an equal share of the box's width.
+// One physical box (one line in topology.yaml): a single node, or several
+// sharing the box when the layout entry is a hostlist. The box's face is
+// split `columns` x `rows` (TopologyBoxDto): a 2U Quad is two 1U-tall rows,
+// each cut in half, with nodes filling the bottom row first, left to
+// right — the same order the 3-D view uses (layout-3d.ts's chassisSlot).
 function RackBox({ box, colorMode, loadScale, search, filters, activeNode, onSelect }: RackBoxProps) {
   const searching = search.trim() !== '';
   return (
-    <div className="flex h-full w-full">
-      {box.nodes.map((node) => (
+    <div
+      className="grid h-full w-full"
+      style={{
+        gridTemplateColumns: `repeat(${box.columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${box.rows}, minmax(0, 1fr))`,
+      }}
+    >
+      {box.nodes.map((node, index) => (
         <NodeSlot
           key={node.name}
           node={node}
           colorMode={colorMode}
           loadScale={loadScale}
-          widthFraction={1 / box.nodes.length}
+          widthFraction={1}
+          gridCell={{ column: (index % box.columns) + 1, row: box.rows - Math.floor(index / box.columns) }}
           matches={nodeMatches(node, search, filters)}
           highlighted={searching && nodeMatches(node, search, filters)}
           // Compared by name, not reference: a poll replaces the whole

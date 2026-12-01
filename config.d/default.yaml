@@ -15,3 +15,34 @@ ui:
     enabled: true
     title: Slurm View
     color: "#e7000b"
+features:
+  # Historical rack view (Current/Snapshot toggle + date-time picker on the
+  # Node Status section). The server has no history store yet, so this is
+  # entirely a client-side demo: the browser synthesizes a plausible past
+  # snapshot from the live topology it already has — see
+  # src/client/features/racks/dummy-snapshot-history.ts and
+  # docs/meeting5.md. Flip to false to hide the toggle entirely.
+  snapshotHistory: true
+  # Node Status's rack/3D topology section (2D rack layout, 3D view, node
+  # detail panel incl. GPU row). Unlike snapshotHistory above, this is
+  # user-toggleable from the Settings page (PATCH /api/v1/ui-settings) —
+  # this value is just the default for a viewer with no override saved.
+  rackTopologyView: true
+# Snapshot history policy (Meeting 6). Only read when
+# features.snapshotHistory is on. There is no history store yet, so today
+# these shape the client-side demo's slider; a real store must honor them.
+snapshots:
+  # How often a snapshot is taken; the history slider steps by this much.
+  intervalMinutes: 15
+  retention:
+    # How long regular snapshots are kept.
+    days: 7
+    # Size cap for the store; the oldest regular snapshots go first.
+    maxStorageMiB: 1024
+  # Snapshots taken while the cluster is busy are also kept as
+  # "high-usage" snapshots, for longer than regular ones.
+  highUsage:
+    enabled: true
+    # Cluster CPU allocation fraction (0-1) that counts as high usage.
+    minCpuAllocation: 0.85
+    retentionDays: 30

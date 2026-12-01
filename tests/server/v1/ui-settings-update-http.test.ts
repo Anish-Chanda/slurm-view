@@ -47,6 +47,16 @@ describe('PATCH /api/v1/ui-settings validation', () => {
     expect(res.body.code).toBe('BAD_REQUEST');
   });
 
+  test('rejects a write to the admin-owned features.snapshotHistory key', async () => {
+    const app = createApp();
+    const res = await request(app)
+      .patch('/api/v1/ui-settings')
+      .send({ features: { snapshotHistory: false } });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('BAD_REQUEST');
+  });
+
   test('rejects a rackOrder id with disallowed characters', async () => {
     const app = createApp();
     const res = await request(app)
