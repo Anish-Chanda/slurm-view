@@ -78,7 +78,10 @@ function RacksSection({ snapshotAt }: RacksSectionProps) {
         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
           {topology.isFetching ? <span aria-live="polite">Refreshing…</span> : null}
           <span>
-            {isSnapshot ? 'Snapshot of' : 'Last updated:'} {new Date(topology.data.updatedAt).toLocaleString()}
+            {isSnapshot ? 'Snapshot of' : 'Last updated:'}{' '}
+            {isSnapshot
+              ? new Date(topology.data.updatedAt).toLocaleString()
+              : new Date(topology.data.updatedAt).toLocaleTimeString()}
           </span>
         </div>
       </div>
@@ -101,7 +104,12 @@ function RacksSection({ snapshotAt }: RacksSectionProps) {
         </p>
       ) : null}
 
-      <PodView topology={topology.data} maxRacksPerRow={maxRacksPerRow} rackOrder={rackOrder} />
+      <PodView
+        topology={topology.data}
+        maxRacksPerRow={maxRacksPerRow}
+        rackOrder={rackOrder}
+        rackTheme={uiSettingsQuery.data?.rackTheme}
+      />
     </div>
   );
 }

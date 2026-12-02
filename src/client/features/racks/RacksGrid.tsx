@@ -1,5 +1,8 @@
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { fitLayout } from './rack-fit.ts';
+import type { RackThemeTokens } from './rack-theme.ts';
+import type { FitResult } from './rack-fit.ts';
 import type { ReactNode } from 'react';
 import { Legend } from './Legend.tsx';
 import { NodeDetailPanel } from './NodeDetailPanel.tsx';
@@ -21,15 +24,86 @@ interface RacksGridRack {
   podName?: string;
 }
 
-// Dotted graph-paper backdrop behind the rack elevations / flat node grid,
-// like FigJam's canvas — a visual cue that this area is a spatial layout,
-// not just a list. A 20px pitch roughly matches RackColumn's node-box
-// grain, so the dots read as a grid the boxes sit on rather than a random
-// texture.
+// The 2-D canvas is the same dark "room" as the 3-D scene, with a faint
+// dotted floor grid — a cue that this area is a spatial layout, not a
+// list. A 20px pitch roughly matches RackColumn's node-box grain.
 const DOTTED_GRID_STYLE = {
-  backgroundImage: 'radial-gradient(circle, rgba(100,116,139,0.4) 1.5px, transparent 1.5px)',
+  backgroundImage: 'radial-gradient(circle, rgba(148,163,184,0.16) 1.5px, transparent 1.5px)',
   backgroundSize: '20px 20px',
 };
+
+const RACK_GAP_PX = 16; // the layout's `gap-4`
+// Space kept free below the layout when fitting to the screen (the
+// canvas's own bottom padding plus a little air).
+const FIT_BOTTOM_MARGIN_PX = 32;
+
+// Measures the racks as rendered (all share one width; heights vary) and
+// the space they have, then lets rack-fit.ts pick racks per row and a
+// scale. With `fitToScreen`, the height available is what's left of the
+// viewport (or of the fullscreen canvas) below the canvas header, as if
+// the canvas were scrolled to the top of the screen, which is where it is
+// when you look at it, so every rack is visible without scrolling; without it, only the width constrains and nothing is
+// scaled. Re-measured on resize. Null until measured (and in jsdom, which
+// has no layout), meaning "use the racks-per-row setting as is".
+function useRackFit(
+  layoutRef: { current: HTMLDivElement | null },
+  canvasRef: { current: HTMLDivElement | null },
+  options: { maxColumns: number | undefined; fitToScreen: boolean; isFullscreen: boolean },
+  deps: unknown[],
+): FitResult | null {
+  const { maxColumns, fitToScreen, isFullscreen } = options;
+  const [fit, setFit] = useState<FitResult | null>(null);
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    const area = layout?.parentElement?.parentElement;
+    if (!layout || !area || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    function measure() {
+      const racks = Array.from(layout!.children) as HTMLElement[];
+      const rackWidth = racks[0]?.offsetWidth ?? 0;
+      const availableWidth = area!.clientWidth;
+      if (rackWidth <= 0 || availableWidth <= 0) {
+        setFit(null);
+        return;
+      }
+      let availableHeight: number | null = null;
+      const canvas = canvasRef.current;
+      if (fitToScreen && canvas) {
+        const headerHeight = area!.getBoundingClientRect().top - canvas.getBoundingClientRect().top;
+        const screenHeight = isFullscreen ? canvas.clientHeight : window.innerHeight;
+        availableHeight = Math.max(160, screenHeight - headerHeight - FIT_BOTTOM_MARGIN_PX);
+      }
+      const next = fitLayout({
+          rackWidth,
+          rackHeights: racks.map((rack) => rack.offsetHeight),
+          gap: RACK_GAP_PX,
+          availableWidth,
+          availableHeight,
+          maxColumns,
+        });
+      setFit((previous) =>
+        previous !== null &&
+        previous.columns === next.columns &&
+        Math.abs(previous.scale - next.scale) < 0.005 &&
+        previous.width === next.width &&
+        previous.height === next.height
+          ? previous
+          : next,
+      );
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutRef, canvasRef, maxColumns, fitToScreen, isFullscreen, ...deps]);
+  return fit;
+}
 
 // Everything RacksGrid needs that ISN'T specific to which racks/nodes it's
 // showing: the filter/color/density state and callbacks, plus the
@@ -59,6 +133,8 @@ interface RacksGridControlsProps {
   activeNode: TopologyNodeDto | null;
   onSelect: (node: TopologyNodeDto) => void;
   onCloseDetail: () => void;
+  // The viewer's rack look (rack-theme.ts).
+  theme: RackThemeTokens;
 }
 
 interface RacksGridProps extends RacksGridControlsProps {
@@ -75,26 +151,20 @@ interface RacksGridProps extends RacksGridControlsProps {
   flatNodes?: TopologyNodeDto[];
   flatNodesDescription?: string;
   rackHeight: number;
-  // A single pod's racks scroll horizontally in one row by default (the
-  // original single-pod-view behavior), unless maxRacksPerRow forces a wrap
-  // instead (see below). The combined view always wraps, since it can hold
-  // far more racks than fit in one row and "pulled together" reads better
-  // as a block than as one very long strip.
-  wrap?: boolean;
   // The user's saved "racks per row" preference (ui-settings'
-  // topology.maxRacksPerRow). Enforced with CSS Grid
-  // (`grid-template-columns: repeat(N, max-content)`), not by estimating a
-  // pixel width: a rack's actual rendered footprint is wider than just its
-  // bay (RackColumn.tsx adds rail posts, a border and padding around that
-  // bay), so a hand-computed width reliably undercounts how many racks
-  // actually fit. Grid auto-flows onto a new row once a row's N cells are
-  // full, sized to each rack's real rendered width.
+  // topology.maxRacksPerRow), as a maximum: the view shows
+  // min(maxRacksPerRow, racks that fit) per row, as a CSS Grid of that
+  // many `max-content` columns (see useRackFit). Without it, racks
+  // simply wrap.
   maxRacksPerRow?: number;
   // The pod/combined/unplaced tablist (PodView.tsx), rendered inside the
   // canvas above the title so switching tabs — including into and out of
   // the combined view — doesn't require leaving it, and this one RacksGrid
   // instance (and its fullscreen state) survives every tab switch.
   tabsSlot?: ReactNode;
+  // The 2-D/3-D switch (PodView.tsx), shown beside the fullscreen button so
+  // every control that acts on the whole canvas sits in one place.
+  viewToggle?: ReactNode;
 }
 
 // The rack elevation (or flat node grid), its own fullscreen toggle, and
@@ -114,9 +184,9 @@ function RacksGrid({
   flatNodes,
   flatNodesDescription,
   rackHeight,
-  wrap = false,
   maxRacksPerRow,
   tabsSlot,
+  viewToggle,
   density,
   onDensityChange,
   colorMode,
@@ -131,9 +201,15 @@ function RacksGrid({
   activeNode,
   onSelect,
   onCloseDetail,
+  theme,
 }: RacksGridProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const layoutRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fitToScreen, setFitToScreen] = useState(true);
+  const fit = useRackFit(layoutRef, containerRef, { maxColumns: maxRacksPerRow, fitToScreen, isFullscreen }, [density, racks]);
+  const columns = fit?.columns ?? maxRacksPerRow;
+  const scale = fit?.scale ?? 1;
 
   // Keeps isFullscreen in sync when the real Fullscreen API is used and the
   // browser exits it on its own (Escape, or any other UA gesture) rather
@@ -186,16 +262,26 @@ function RacksGrid({
   const filtering = search.trim() !== '' || filters.status !== 'all' || filters.partition !== 'all';
   const matchCount = legendNodes.filter((node) => nodeMatches(node, search, filters)).length;
 
-  const layoutClassName = maxRacksPerRow !== undefined ? 'grid' : `flex ${wrap ? 'flex-wrap' : ''}`;
+  const layoutClassName = columns !== undefined ? 'grid items-start' : 'flex flex-wrap items-start justify-center';
 
   let mainContent;
   if (racks.length > 0) {
+    // The outer box takes the layout's scaled size, so the page around it
+    // lays out at that size too (a transform alone keeps the unscaled
+    // footprint); the layout inside is scaled from its top-left corner.
+    const scaled = fit !== null && scale < 1;
     mainContent = (
       <div
-        className={`rack-layout min-w-0 gap-4 ${layoutClassName}`}
-        style={
-          maxRacksPerRow !== undefined ? { gridTemplateColumns: `repeat(${maxRacksPerRow}, max-content)` } : undefined
-        }
+        className="relative mx-auto"
+        style={scaled ? { width: fit.width * scale, height: fit.height * scale } : undefined}
+      >
+      <div
+        ref={layoutRef}
+        className={`rack-layout min-w-0 gap-4 ${layoutClassName} ${scaled ? 'absolute left-0 top-0 origin-top-left' : 'justify-center'}`}
+        style={{
+          ...(columns !== undefined ? { gridTemplateColumns: `repeat(${columns}, max-content)` } : {}),
+          ...(scaled ? { transform: `scale(${scale})`, width: fit.width } : {}),
+        }}
       >
         {racks.map(({ rack, podName }) => (
           <RackColumn
@@ -210,15 +296,17 @@ function RacksGrid({
             activeNode={activeNode}
             onSelect={onSelect}
             podName={podName}
+            theme={theme}
           />
         ))}
+      </div>
       </div>
     );
   } else if (flatNodes !== undefined && flatNodes.length > 0) {
     mainContent = (
       <div className="min-w-0">
         {flatNodesDescription !== undefined ? (
-          <p className="mb-2 text-sm text-gray-500">{flatNodesDescription}</p>
+          <p className={`mb-2 text-sm ${theme.muted}`}>{flatNodesDescription}</p>
         ) : null}
         <div className="flex flex-wrap gap-1" role="list" aria-label={title}>
           {flatNodes.map((node) => {
@@ -234,7 +322,7 @@ function RacksGrid({
                 aria-pressed={active}
                 onClick={() => onSelect(node)}
                 style={nodeColorStyle(node, colorMode, loadScale)}
-                className={`h-8 w-28 truncate rounded-sm border border-black/10 px-1.5 text-left text-xs font-mono text-slate-900 outline-none transition-colors hover:brightness-95 focus-visible:ring-2 focus-visible:ring-sky-400 ${nodeColorClass(node, colorMode)} ${matches ? '' : 'opacity-20 saturate-50'} ${searching && matches ? 'ring-2 ring-sky-400' : ''} ${active ? 'ring-2 ring-slate-900' : ''}`}
+                className={`h-8 w-28 truncate rounded-sm border border-black/10 px-1.5 text-left text-xs font-mono text-slate-900 outline-none transition-colors hover:brightness-95 focus-visible:ring-2 focus-visible:ring-sky-400 ${nodeColorClass(node, colorMode)} ${matches ? '' : 'opacity-20 saturate-50'} ${searching && matches ? 'ring-2 ring-sky-400' : ''} ${active ? `ring-2 ${theme.dark ? 'ring-white' : 'ring-slate-900'}` : ''}`}
               >
                 {node.name}
               </button>
@@ -244,7 +332,7 @@ function RacksGrid({
       </div>
     );
   } else {
-    mainContent = <p className="text-sm text-gray-500">No nodes here.</p>;
+    mainContent = <p className={`text-sm ${theme.muted}`}>No nodes here.</p>;
   }
 
   return (
@@ -255,60 +343,73 @@ function RacksGrid({
     // those controls behind in the page underneath.
     <div
       ref={containerRef}
-      className={`rack-scroll overflow-auto overscroll-contain rounded-lg bg-slate-50 ${
-        isFullscreen ? 'fixed inset-0 z-50 p-5' : 'max-h-[560px] p-4'
+      // Inline, the view takes its natural height and the page scrolls as
+      // usual: no nested scroll box. Fullscreen is the viewport, so only
+      // there can content overflow and scroll.
+      className={`rack-scroll rounded-lg ${theme.canvas} ${
+        isFullscreen ? 'fixed inset-0 z-50 overflow-auto overscroll-contain p-5' : 'p-4'
       }`}
-      style={DOTTED_GRID_STYLE}
+      style={{ ...DOTTED_GRID_STYLE, backgroundImage: `radial-gradient(circle, ${theme.dots} 1.5px, transparent 1.5px)` }}
     >
       {/*
         Tabs (when present) and the fullscreen toggle share one row at the
         top right of the canvas, so the toggle reads as acting on the whole
         canvas rather than on whichever tab happens to be active.
       */}
-      <div className={`mb-3 flex items-center justify-between gap-2 ${tabsSlot ? 'border-b border-gray-200' : ''}`}>
-        {tabsSlot}
+      <div className={`mb-3 flex items-center justify-between gap-2 ${tabsSlot ? `border-b ${theme.headerBorder}` : ''}`}>
+        {tabsSlot ?? <span />}
+        <div className="flex shrink-0 items-center gap-2 pb-1">
+        {viewToggle}
         <button
           type="button"
           onClick={toggleFullscreen}
           aria-pressed={isFullscreen}
           aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
           title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-          className="shrink-0 rounded border border-gray-300 bg-white p-1.5 text-gray-700 hover:bg-gray-50"
+          className={`shrink-0 rounded border p-1.5 ${theme.control}`}
         >
           {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
         </button>
+        </div>
       </div>
 
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className={`text-sm font-semibold ${theme.title}`}>{title}</h3>
+        {racks.length > 0 ? (
+          <label className={`ml-auto flex cursor-pointer items-center gap-2 text-xs ${theme.muted}`}>
+            <input
+              type="checkbox"
+              checked={fitToScreen}
+              onChange={(event) => setFitToScreen(event.target.checked)}
+              className="h-3.5 w-3.5 accent-sky-500"
+            />
+            Fit to screen
+            {fitToScreen && scale < 1 ? <span className="tabular-nums opacity-75">({Math.round(scale * 100)}%)</span> : null}
+          </label>
+        ) : null}
+        {filtering ? (
+          <p className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${theme.pill}`} role="status">
+            {matchCount} of {legendNodes.length} nodes match
+          </p>
+        ) : null}
       </div>
-
-      {filtering ? (
-        <p className="mb-3 inline-flex items-center rounded-full bg-sky-50 px-3 py-1 text-sm font-medium text-sky-700" role="status">
-          {matchCount} of {legendNodes.length} nodes match
-        </p>
-      ) : null}
 
       <div className="flex items-start gap-4">
         {/*
-          flex-1 so this takes all the width left over after the sidebar's
-          fixed 260px, and justify-center so the rack strip (or flat node
-          grid) centers within *that* space rather than the whole canvas —
-          centering against the canvas width would look off-center once the
-          sidebar is factored in. min-w-0 lets it shrink below its content's
-          width so the rack strip still scrolls horizontally instead of
-          pushing the sidebar out.
+          flex-1 takes the width left over after the sidebar's fixed 260px;
+          the rack layout centers itself within that and wraps (and, with
+          Fit to screen, scales) to fit it (useRackFit), so nothing scrolls. min-w-0 lets it
+          shrink below its content's width instead of pushing the sidebar
+          out.
         */}
-        <div className="flex min-w-0 flex-1 justify-center">{mainContent}</div>
+        <div className="min-w-0 flex-1">{mainContent}</div>
 
         {/*
-          Pinned to the canvas's own right edge via `sticky` + `right-0`:
-          the canvas (this component's root) is the scrolling container, so
-          as the rack strip scrolls horizontally underneath, this panel
-          stays put on the right rather than scrolling away as if it were
-          just another column.
+          Sticky, so the filters and the selected node's details stay in
+          view while the page (or, in fullscreen, the canvas) scrolls past
+          tall racks.
         */}
-        <div className="sticky right-2 top-0 ml-auto flex w-[260px] flex-shrink-0 flex-col gap-3 self-start rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="sticky top-4 ml-auto flex max-h-[calc(100vh-2rem)] w-[260px] flex-shrink-0 flex-col gap-3 self-start overflow-y-auto rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
           <RacksFilters
             search={search}
             onSearchChange={onSearchChange}

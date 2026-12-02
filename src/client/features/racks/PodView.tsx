@@ -9,6 +9,8 @@ import { DEFAULT_RACK_DENSITY } from './rack-density.ts';
 import type { RackDensity } from './rack-density.ts';
 import { allNodes, DEFAULT_RACK_FILTERS, partitionsIn } from './rack-filters.ts';
 import { sortByRackOrder } from './rack-order.ts';
+import { rackThemeTokens } from './rack-theme.ts';
+import type { RackTheme } from '../../../shared/api/v1/ui-settings.ts';
 import type { TopologyNodeDto, TopologyRackDto, TopologyResponse } from '../../../shared/api/v1/topology.ts';
 
 // Lazy chunk: `three` + `@react-three/fiber` are large and tree-shake
@@ -28,6 +30,8 @@ interface PodViewProps {
   // how maxRacksPerRow is enforced and rack-order.ts for rackOrder.
   maxRacksPerRow?: number;
   rackOrder?: string[];
+  // The viewer's rack look (ui-settings `rackTheme`).
+  rackTheme?: RackTheme;
 }
 
 // The pod/unplaced tabs, plus whichever single RacksGrid is currently
@@ -37,7 +41,8 @@ interface PodViewProps {
 // needs to survive a tab switch (search, filters, color mode, density,
 // node selection); RacksGrid owns everything about how one view of the
 // racks is drawn and controlled.
-function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
+function PodView({ topology, maxRacksPerRow, rackOrder, rackTheme }: PodViewProps) {
+  const theme = rackThemeTokens(rackTheme);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(DEFAULT_RACK_FILTERS);
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -107,6 +112,7 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
     activeNode: selectedNode,
     onSelect: (node) => setSelectedName(node.name),
     onCloseDetail: () => setSelectedName(null),
+    theme,
   };
 
   // Rendered inside RacksGrid's canvas, in the same row as the fullscreen
@@ -114,8 +120,9 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
   // component, so switching sections — including into and out of Combined
   // view, now a tab itself — doesn't mean leaving the canvas. RacksGrid
   // supplies the row's shared border/spacing; this is just the tablist
-  // itself.
-  const tabsSlot =
+  // itself. Styled for the surface it sits on: the 3-D scene is always
+  // dark, the 2-D canvas follows the theme.
+  const renderTabs = (dark: boolean) =>
     tabs.length > 1 ? (
       <div role="tablist" aria-label="Rack sections" className="flex gap-1">
         {tabs.map((tab) => (
@@ -127,8 +134,12 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
             onClick={() => setActiveTab(tab.id)}
             className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
               tab.id === resolvedTab
-                ? 'border-sky-600 text-sky-700'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? dark
+                  ? 'border-sky-400 text-sky-300'
+                  : 'border-sky-600 text-sky-700'
+                : dark
+                  ? 'border-transparent text-slate-400 hover:text-slate-200'
+                  : 'border-transparent text-gray-500 hover:text-gray-700'
             }`}
           >
             {tab.label}
@@ -145,13 +156,11 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
   const canShow3D = racks.length > 0;
   const show3D = canShow3D && viewMode === 'scene3d';
 
+  const renderViewToggle = (dark: boolean) =>
+    canShow3D ? <RackViewToggle viewMode={viewMode} onChange={setViewMode} dark={dark} /> : undefined;
+
   return (
     <div>
-      {canShow3D ? (
-        <div className="mb-2 flex justify-end">
-          <RackViewToggle viewMode={viewMode} onChange={setViewMode} />
-        </div>
-      ) : null}
       {show3D ? (
         <Suspense
           fallback={
@@ -166,7 +175,8 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
             rackHeight={topology.rackHeight}
             fixtures={topology.fixtures}
             floorTileMeters={topology.floorTileMeters}
-            tabsSlot={tabsSlot}
+            tabsSlot={renderTabs(true)}
+            viewToggle={renderViewToggle(true)}
             {...controls}
           />
         </Suspense>
@@ -181,9 +191,9 @@ function PodView({ topology, maxRacksPerRow, rackOrder }: PodViewProps) {
               : undefined
           }
           rackHeight={topology.rackHeight}
-          wrap={showCombined}
           maxRacksPerRow={maxRacksPerRow}
-          tabsSlot={tabsSlot}
+          tabsSlot={renderTabs(theme.dark)}
+          viewToggle={renderViewToggle(theme.dark)}
           {...controls}
         />
       )}

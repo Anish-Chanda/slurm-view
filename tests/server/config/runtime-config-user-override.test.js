@@ -91,6 +91,21 @@ describe('writeUserConfigOverride', () => {
         expect(result.topology.rackOrder).toEqual(['A01', 'B02']);
     });
 
+    test('a viewer can save their rack theme, alongside chart settings', () => {
+        const options = { systemConfigDir, userConfigDir };
+
+        writeUserConfigOverride({ ui: { charts: { cpu: { showSecondaryLayer: false } } } }, options);
+        const result = writeUserConfigOverride({ ui: { rackTheme: 'flat' } }, options);
+
+        expect(result.ui.rackTheme).toBe('flat');
+        expect(result.ui.charts.cpu.showSecondaryLayer).toBe(false);
+    });
+
+    test('rejects an unknown rack theme', () => {
+        const options = { systemConfigDir, userConfigDir };
+        expect(() => writeUserConfigOverride({ ui: { rackTheme: 'neon' } }, options)).toThrow();
+    });
+
     test('rejects an admin-owned key (topology.pods) before touching disk', () => {
         const options = { systemConfigDir, userConfigDir };
         const filePath = getUserOverrideFilePath(userConfigDir);

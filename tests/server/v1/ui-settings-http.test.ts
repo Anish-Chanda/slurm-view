@@ -18,6 +18,7 @@ describe('GET /api/v1/ui-settings', () => {
       title: expect.any(String),
       color: expect.any(String),
     });
+    expect(['hardware', 'flat', 'light']).toContain(res.body.rackTheme);
     expect(res.body.topology).toEqual({
       maxRacksPerRow: expect.any(Number),
       rackOrder: expect.any(Array),
@@ -25,6 +26,7 @@ describe('GET /api/v1/ui-settings', () => {
     expect(res.body.features).toEqual({
       snapshotHistory: expect.any(Boolean),
       rackTopologyView: expect.any(Boolean),
+      snapshotUsageChart: expect.any(Boolean),
     });
     expect(res.body.snapshots).toEqual({
       intervalMinutes: expect.any(Number),

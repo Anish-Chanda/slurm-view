@@ -57,6 +57,14 @@ describe('PATCH /api/v1/ui-settings validation', () => {
     expect(res.body.code).toBe('BAD_REQUEST');
   });
 
+  test('rejects an unknown rackTheme', async () => {
+    const app = createApp();
+    const res = await request(app).patch('/api/v1/ui-settings').send({ rackTheme: 'neon' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('BAD_REQUEST');
+  });
+
   test('rejects a rackOrder id with disallowed characters', async () => {
     const app = createApp();
     const res = await request(app)

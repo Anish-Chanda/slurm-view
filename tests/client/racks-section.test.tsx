@@ -270,7 +270,7 @@ describe('RacksSection', () => {
     expect(screen.getByRole('tab', { name: 'GPU pod' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  test('view toggle switches between compact (default) and full-scale density', async () => {
+  test('rack scale switches between compact (default) and full height', async () => {
     setupFetch();
     renderSection();
     const user = userEvent.setup();
@@ -279,10 +279,10 @@ describe('RacksSection', () => {
     await waitFor(() => expect(screen.getByText('BD31')).toBeTruthy());
     expect(screen.getByText('U1–U3')).toBeTruthy();
 
-    await user.selectOptions(screen.getByLabelText('View'), 'full');
+    await user.selectOptions(screen.getByLabelText('Rack scale'), 'full');
     expect(screen.queryByText('U1–U3')).toBeNull();
 
-    await user.selectOptions(screen.getByLabelText('View'), 'compact');
+    await user.selectOptions(screen.getByLabelText('Rack scale'), 'compact');
     expect(screen.getByText('U1–U3')).toBeTruthy();
   });
 

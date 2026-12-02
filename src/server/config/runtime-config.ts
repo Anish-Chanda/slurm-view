@@ -20,6 +20,12 @@ const chartDisplaySchema = z.object({
     showSecondaryLayer: z.boolean()
 }).strict();
 
+// How rack nodes are drawn (per user, from the Settings page): "hardware"
+// server faces on a dark canvas, "flat" plain blocks on a dark canvas, or
+// "light" plain blocks on the original light canvas.
+const rackThemeSchema = z.enum(['hardware', 'flat', 'light']);
+const DEFAULT_RACK_THEME = 'hardware';
+
 const navbarSchema = z.object({
     enabled: z.boolean(),
     title: z.string().min(1),
@@ -276,7 +282,11 @@ const featuresSchema = z.object({
     // node detail panel incl. its GPU row). User-toggleable from the
     // Settings page, unlike snapshotHistory above — see
     // userWritableConfigSchema.
-    rackTopologyView: z.boolean().default(true)
+    rackTopologyView: z.boolean().default(true),
+    // Usage bar chart above the snapshot slider (one bar per snapshot,
+    // height = cluster CPU allocation). User-toggleable from the Settings
+    // page like rackTopologyView; only shown when snapshotHistory is on.
+    snapshotUsageChart: z.boolean().default(true)
 }).strict();
 
 const runtimeConfigSchema = z.object({
@@ -291,10 +301,11 @@ const runtimeConfigSchema = z.object({
             memory: chartDisplaySchema,
             gpu: chartDisplaySchema
         }).strict(),
-        navbar: navbarSchema
+        navbar: navbarSchema,
+        rackTheme: rackThemeSchema.default(DEFAULT_RACK_THEME)
     }).strict(),
     topology: topologySchema.optional(),
-    features: featuresSchema.default({ snapshotHistory: false, rackTopologyView: true }),
+    features: featuresSchema.default({ snapshotHistory: false, rackTopologyView: true, snapshotUsageChart: true }),
     snapshots: snapshotsSchema.default(DEFAULT_SNAPSHOTS)
 }).strict().superRefine((value, ctx) => {
     if (value.stats.cpuLoad.thresholds.lowMax >= value.stats.cpuLoad.thresholds.mediumMax) {
@@ -343,7 +354,8 @@ const runtimeConfigPartialSchema = z.object({
             enabled: z.boolean().optional(),
             title: z.string().min(1).optional(),
             color: hexColorSchema.optional()
-        }).strict().optional()
+        }).strict().optional(),
+        rackTheme: rackThemeSchema.optional()
     }).strict().optional(),
     // `pods` is a list, so the merge takes it whole from the first file
     // that sets it; racks are not combined across files.
@@ -366,7 +378,8 @@ const runtimeConfigPartialSchema = z.object({
     }).strict().optional(),
     features: z.object({
         snapshotHistory: z.boolean().optional(),
-        rackTopologyView: z.boolean().optional()
+        rackTopologyView: z.boolean().optional(),
+        snapshotUsageChart: z.boolean().optional()
     }).strict().optional(),
     snapshots: z.object({
         intervalMinutes: z.number().int().min(1).max(24 * 60).optional(),
@@ -403,12 +416,14 @@ const userWritableConfigSchema = z.object({
             cpu: userWritableChartSchema.optional(),
             memory: userWritableChartSchema.optional(),
             gpu: userWritableChartSchema.optional()
-        }).strict().optional()
+        }).strict().optional(),
+        rackTheme: rackThemeSchema.optional()
     }).strict().optional(),
     // snapshotHistory is deliberately absent here — it stays admin-owned,
-    // unlike rackTopologyView.
+    // unlike rackTopologyView and snapshotUsageChart.
     features: z.object({
-        rackTopologyView: z.boolean().optional()
+        rackTopologyView: z.boolean().optional(),
+        snapshotUsageChart: z.boolean().optional()
     }).strict().optional()
 }).strict();
 

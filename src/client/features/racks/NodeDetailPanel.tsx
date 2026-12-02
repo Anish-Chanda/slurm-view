@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { formatMemoryMiB } from '../jobs/formatting.ts';
 import { RACK_NODE_STATUS_CLASSES, RACK_NODE_STATUS_LABELS, rackNodeStatus } from './rack-status.ts';
 import type { TopologyNodeDto } from '../../../shared/api/v1/topology.ts';
@@ -29,8 +30,8 @@ function DetailRow({ label, value }: DetailRowProps) {
 function NodeDetailPanel({ node, onClose }: NodeDetailPanelProps) {
   if (node === null) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-500">
-        Select a node to see its details.
+      <div className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-500">
+        Select a node to see its state, partitions and CPU, memory and GPU allocation.
       </div>
     );
   }
@@ -45,9 +46,9 @@ function NodeDetailPanel({ node, onClose }: NodeDetailPanelProps) {
           type="button"
           onClick={onClose}
           aria-label="Close node details"
-          className="text-gray-400 hover:text-gray-600"
+          className="-m-1 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
-          &times;
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
       <p className="mt-1 flex items-center gap-1.5 text-sm text-gray-600">

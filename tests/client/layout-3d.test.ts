@@ -3,11 +3,9 @@ import {
   facingNormal,
   fallbackPlacement,
   nodeAccentBox3D,
-  nodeFanDisc3D,
   nodeLocalBox,
   nodeVentBoxes3D,
   placeBox,
-  placeFan,
   RACK_GAP_M,
   RACK_UNIT_M,
   RAIL_WIDTH_M,
@@ -165,26 +163,5 @@ describe('nodeVentBoxes3D', () => {
     for (const vent of vents) {
       expect(vent.size[1]).toBeLessThanOrEqual(0.006);
     }
-  });
-});
-
-describe('nodeFanDisc3D', () => {
-  test('a tall GPU-sized box gets a centered fan disc on its front face', () => {
-    const node = nodeLocalBox(placement(), 42, 1, 4, SINGLE);
-    const fan = nodeFanDisc3D(node);
-    expect(fan).not.toBeNull();
-    expect(fan!.center[0]).toBeCloseTo(node.position[0]);
-    expect(fan!.normal).toEqual([0, 0, 1]);
-  });
-
-  test('a short 1U face is too small to read as a fan', () => {
-    expect(nodeFanDisc3D(nodeLocalBox(placement(), 42, 1, 1, SINGLE))).toBeNull();
-  });
-
-  test("a placed fan faces out of the rack's front", () => {
-    const fan = nodeFanDisc3D(nodeLocalBox(placement(), 42, 1, 4, SINGLE))!;
-    const placed = placeFan(fan, placement({ x: 2, z: 2, facing: 'west' }));
-    expect(placed.normal).toEqual([-1, 0, 0]);
-    expect(placed.center[0]).toBeLessThan(2);
   });
 });

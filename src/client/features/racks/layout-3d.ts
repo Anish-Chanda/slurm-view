@@ -214,53 +214,15 @@ function nodeVentBoxes3D(nodeBox: Box3D): Box3D[] {
   return boxes;
 }
 
-interface FanDisc3D {
-  center: [number, number, number];
-  // Direction the fan faces (out of the node's front), world space once
-  // placed; local +z before.
-  normal: [number, number, number];
-  outerRadius: number;
-  innerRadius: number;
-  depth: number;
-}
-
-// A fan hub centered on a node's front face — only for nodes with a GPU
-// (the caller checks) and a face at least 2U tall, so a circle reads as a
-// fan rather than a blob. Local frame.
-function nodeFanDisc3D(nodeBox: Box3D): FanDisc3D | null {
-  const [width, height, depth] = nodeBox.size;
-  const [cx, cy, cz] = nodeBox.position;
-  // The face itself, not the chassis: a GPU node in a split chassis can be
-  // shorter than its chassis.
-  if (height < RACK_UNIT_M * 2 * (1 - SIBLING_GAP_FRACTION)) {
-    return null;
-  }
-  const diameter = Math.min(width, height) * 0.7;
-  const fanDepth = 0.012;
-  return {
-    center: [cx, cy, cz + depth / 2 - fanDepth / 2],
-    normal: [0, 0, 1],
-    outerRadius: diameter / 2,
-    innerRadius: (diameter / 2) * 0.32,
-    depth: fanDepth,
-  };
-}
-
-function placeFan(fan: FanDisc3D, placement: FloorPlacement): FanDisc3D {
-  return { ...fan, center: placePoint(fan.center, placement), normal: facingNormal(placement.facing) };
-}
-
 export {
   chassisSlot,
   facingNormal,
   fallbackPlacement,
   fixtureBox3D,
   nodeAccentBox3D,
-  nodeFanDisc3D,
   nodeLocalBox,
   nodeVentBoxes3D,
   placeBox,
-  placeFan,
   placePoint,
   POD_GAP_M,
   RACK_GAP_M,
@@ -270,4 +232,4 @@ export {
   rackUnitBase,
   rotateOffset,
 };
-export type { Box3D, ChassisSlot, FanDisc3D, FloorPlacement };
+export type { Box3D, ChassisSlot, FloorPlacement };

@@ -47,9 +47,14 @@ function DashboardPage() {
       />
       <main className="mx-auto max-w-[1800px] px-5 py-5">
         {snapshotHistoryEnabled ? (
-          <div className="mb-6 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-            <SnapshotControls at={snapshotAt} onChange={setSnapshotAt} policy={uiSettingsQuery.data?.snapshots} />
-          </div>
+          <section className="mb-8 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+            <SnapshotControls
+              at={snapshotAt}
+              onChange={setSnapshotAt}
+              policy={uiSettingsQuery.data?.snapshots}
+              showUsageChart={uiSettingsQuery.data?.features?.snapshotUsageChart ?? true}
+            />
+          </section>
         ) : null}
         <StatsDashboard snapshotAt={snapshotAt} />
         <RacksSection snapshotAt={snapshotAt} />

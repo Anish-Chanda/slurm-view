@@ -11,22 +11,27 @@ type ViewMode = 'elevation' | 'scene3d';
 interface RackViewToggleProps {
   viewMode: ViewMode;
   onChange: (mode: ViewMode) => void;
+  // Styled for a dark surface (the 3-D scene, dark 2-D themes).
+  dark?: boolean;
 }
 
-function RackViewToggle({ viewMode, onChange }: RackViewToggleProps) {
+function RackViewToggle({ viewMode, onChange, dark = true }: RackViewToggleProps) {
+  const frame = dark ? 'border-slate-600 bg-slate-800/80' : 'border-gray-300 bg-white';
+  const idle = dark ? 'text-slate-200 hover:bg-slate-700' : 'text-gray-700 hover:bg-gray-50';
+  const divider = dark ? 'border-slate-600' : 'border-gray-300';
   // Computed once per mount, not on every render: the browser's WebGL
   // support doesn't change mid-session, and re-running the check (which
   // creates a throwaway canvas) on every render would be pointless work.
   const [webglAvailable] = useState(isWebGLAvailable);
 
   return (
-    <div role="radiogroup" aria-label="View mode" className="inline-flex rounded border border-gray-300 bg-white text-xs font-medium">
+    <div role="radiogroup" aria-label="View mode" className={`inline-flex overflow-hidden rounded-md border text-xs font-medium ${frame}`}>
       <button
         type="button"
         role="radio"
         aria-checked={viewMode === 'elevation'}
         onClick={() => onChange('elevation')}
-        className={`rounded-l px-2 py-1 ${viewMode === 'elevation' ? 'bg-sky-600 text-white' : 'text-gray-700 hover:bg-gray-50'}`}
+        className={`px-2.5 py-1 ${viewMode === 'elevation' ? 'bg-sky-600 text-white' : idle}`}
       >
         2-D
       </button>
@@ -37,8 +42,8 @@ function RackViewToggle({ viewMode, onChange }: RackViewToggleProps) {
         disabled={!webglAvailable}
         title={webglAvailable ? undefined : 'WebGL is not available in this browser'}
         onClick={() => onChange('scene3d')}
-        className={`rounded-r px-2 py-1 ${
-          viewMode === 'scene3d' ? 'bg-sky-600 text-white' : 'text-gray-700 hover:bg-gray-50'
+        className={`border-l px-2.5 py-1 ${divider} ${
+          viewMode === 'scene3d' ? 'bg-sky-600 text-white' : idle
         } ${webglAvailable ? '' : 'cursor-not-allowed opacity-40'}`}
       >
         3-D

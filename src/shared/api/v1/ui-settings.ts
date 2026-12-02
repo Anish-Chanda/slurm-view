@@ -26,6 +26,9 @@ export interface TopologyViewPolicy {
 export interface FeatureFlagsViewPolicy {
   snapshotHistory: boolean;
   rackTopologyView: boolean;
+  // Usage bar chart above the snapshot slider; user-toggleable like
+  // rackTopologyView, and only shown when snapshotHistory is on.
+  snapshotUsageChart: boolean;
 }
 
 // Snapshot-history policy (config `snapshots`, Meeting 6): the capture
@@ -43,6 +46,11 @@ export interface SnapshotsViewPolicy {
   };
 }
 
+// How rack nodes are drawn: "hardware" server faces on a dark canvas,
+// "flat" plain blocks on a dark canvas, "light" plain blocks on the
+// original light canvas. Per user, like topology.maxRacksPerRow.
+export type RackTheme = 'hardware' | 'flat' | 'light';
+
 export interface UiSettingsResponse {
   charts: {
     cpu: ChartViewPolicy;
@@ -50,6 +58,7 @@ export interface UiSettingsResponse {
     gpu: ChartViewPolicy;
   };
   navbar: NavbarViewPolicy;
+  rackTheme: RackTheme;
   topology: TopologyViewPolicy;
   features: FeatureFlagsViewPolicy;
   snapshots: SnapshotsViewPolicy;
@@ -62,6 +71,7 @@ export interface UiSettingsResponse {
 // UiSettingsResponse shape: there is no way to PATCH navbar settings,
 // since those stay admin-owned.
 export interface UiSettingsUpdateRequest {
+  rackTheme?: RackTheme;
   topology?: {
     maxRacksPerRow?: number;
     rackOrder?: string[];
@@ -73,5 +83,6 @@ export interface UiSettingsUpdateRequest {
   };
   features?: {
     rackTopologyView?: boolean;
+    snapshotUsageChart?: boolean;
   };
 }

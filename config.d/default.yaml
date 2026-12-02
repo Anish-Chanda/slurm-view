@@ -28,6 +28,10 @@ features:
   # user-toggleable from the Settings page (PATCH /api/v1/ui-settings) —
   # this value is just the default for a viewer with no override saved.
   rackTopologyView: true
+  # Usage bar chart above the snapshot slider (one bar per snapshot, height
+  # = cluster CPU allocation). Only shown when snapshotHistory is on.
+  # User-toggleable from the Settings page; this is the default.
+  snapshotUsageChart: true
 # Snapshot history policy (Meeting 6). Only read when
 # features.snapshotHistory is on. There is no history store yet, so today
 # these shape the client-side demo's slider; a real store must honor them.

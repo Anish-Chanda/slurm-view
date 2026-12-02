@@ -87,11 +87,13 @@ describe('runtime config loader', () => {
                     enabled: true,
                     title: 'Slurm View',
                     color: '#0f766e'
-                }
+                },
+                rackTheme: 'hardware'
             },
             features: {
                 snapshotHistory: false,
-                rackTopologyView: true
+                rackTopologyView: true,
+                snapshotUsageChart: true
             },
             snapshots: {
                 intervalMinutes: 15,

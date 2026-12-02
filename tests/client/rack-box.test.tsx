@@ -23,7 +23,7 @@ function node(name: string): TopologyNodeDto {
   };
 }
 
-function renderBox(box: TopologyBoxDto) {
+function renderBox(box: TopologyBoxDto, details = true) {
   return render(
     <RackBox
       box={box}
@@ -33,6 +33,9 @@ function renderBox(box: TopologyBoxDto) {
       filters={DEFAULT_RACK_FILTERS}
       activeNode={null}
       onSelect={() => {}}
+      unitHeightPx={18}
+      bayWidthPx={120}
+      details={details}
     />,
   );
 }
@@ -56,5 +59,14 @@ describe('RackBox', () => {
     const grid = container.firstElementChild as HTMLElement;
     expect(grid.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
     expect(grid.style.gridTemplateRows).toBe('repeat(1, minmax(0, 1fr))');
+  });
+
+  test('hardware faces carry details; plain faces are just the color', () => {
+    const box: TopologyBoxDto = { u: 1, height: 2, label: 'n1', columns: 1, rows: 1, nodes: [node('n1')] };
+    const { unmount } = renderBox(box, true);
+    expect(screen.getByLabelText(/^n1:/).querySelectorAll('span').length).toBeGreaterThan(0);
+    unmount();
+    renderBox(box, false);
+    expect(screen.getByLabelText(/^n1:/).querySelectorAll('span')).toHaveLength(0);
   });
 });

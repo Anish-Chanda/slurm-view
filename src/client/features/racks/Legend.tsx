@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ColorMode, LoadScale } from './rack-color.ts';
 import { LOAD_LABELS, LOAD_LEGEND_COLORS, LOAD_LEGEND_KEYS, loadLegendKey } from './rack-color.ts';
 import { RACK_NODE_STATUSES, RACK_NODE_STATUS_CLASSES, RACK_NODE_STATUS_LABELS, rackNodeStatus } from './rack-status.ts';
@@ -19,6 +20,7 @@ function Legend({ nodes, colorMode, loadScale }: { nodes: TopologyNodeDto[]; col
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return (
+      <LegendFrame title="Legend · CPU load">
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600" aria-label="Status legend">
         {LOAD_LEGEND_KEYS.map((key) => (
           <li key={key} className="flex items-center gap-1.5">
@@ -32,6 +34,7 @@ function Legend({ nodes, colorMode, loadScale }: { nodes: TopologyNodeDto[]; col
           </li>
         ))}
       </ul>
+      </LegendFrame>
     );
   }
 
@@ -42,6 +45,7 @@ function Legend({ nodes, colorMode, loadScale }: { nodes: TopologyNodeDto[]; col
   }
 
   return (
+    <LegendFrame title="Legend · status">
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600" aria-label="Status legend">
       {RACK_NODE_STATUSES.map((status) => (
         <li key={status} className="flex items-center gap-1.5">
@@ -54,6 +58,16 @@ function Legend({ nodes, colorMode, loadScale }: { nodes: TopologyNodeDto[]; col
         </li>
       ))}
     </ul>
+    </LegendFrame>
+  );
+}
+
+function LegendFrame({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-gray-100 pt-3">
+      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{title}</h4>
+      {children}
+    </div>
   );
 }
 

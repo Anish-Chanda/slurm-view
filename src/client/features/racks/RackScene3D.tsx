@@ -40,7 +40,7 @@ import { nodeMatches } from './rack-filters.ts';
 import { RacksFilters } from './RacksFilters.tsx';
 import { buildScene3D } from './rack-scene-model.ts';
 import type { RacksGridControlsProps, RacksGridRack } from './RacksGrid.tsx';
-import type { Box3D, FanDisc3D } from './layout-3d.ts';
+import type { Box3D } from './layout-3d.ts';
 import type { TopologyFixtureDto, TopologyNodeDto } from '../../../shared/api/v1/topology.ts';
 
 interface RackScene3DProps extends RacksGridControlsProps {
@@ -52,6 +52,8 @@ interface RackScene3DProps extends RacksGridControlsProps {
   fixtures: TopologyFixtureDto[];
   floorTileMeters: number;
   tabsSlot?: ReactNode;
+  // The 2-D/3-D switch (PodView.tsx), beside Reset view and fullscreen.
+  viewToggle?: ReactNode;
 }
 
 // Blended toward a neutral gray rather than touching alpha: InstancedMesh
@@ -238,6 +240,8 @@ interface NodeInstancesProps {
   // direction instead (the crosshair shown in the overlay), the usual
   // first-person-game substitute for a mouse cursor.
   locked: boolean;
+  // Matte material (Flat/Light themes) instead of a slight metallic sheen.
+  matte: boolean;
 }
 
 // Raycast target for the crosshair: dead center of the viewport in
@@ -257,7 +261,7 @@ const IDENTITY_QUATERNION = new THREE.Quaternion();
 // changes (a different topology snapshot or layout), not on every
 // recolor — color-only updates (e.g. toggling color mode) just rewrite the
 // color buffer.
-function NodeInstances({ nodeBoxes, onSelect, onHover, locked }: NodeInstancesProps) {
+function NodeInstances({ nodeBoxes, onSelect, onHover, locked, matte }: NodeInstancesProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const { invalidate } = useThree();
   const tempMatrix = useMemo(() => new THREE.Matrix4(), []);
@@ -382,9 +386,9 @@ function NodeInstances({ nodeBoxes, onSelect, onHover, locked }: NodeInstancesPr
       onPointerOut={handlePointerOut}
     >
       <boxGeometry args={[1, 1, 1]} />
-      {/* Brushed-metal-ish chassis rather than a flat, matte block — part
-          of the "looks like hardware" pass alongside NodeAccents below. */}
-      <meshStandardMaterial roughness={0.35} metalness={0.5} />
+      {/* Slightly metallic chassis in the Hardware theme; matte in Flat
+          and Light (rack-theme.ts). */}
+      <meshStandardMaterial roughness={matte ? 0.9 : 0.35} metalness={matte ? 0 : 0.5} />
     </instancedMesh>
   );
 }
@@ -482,98 +486,6 @@ function NodeVents({ nodeBoxes }: { nodeBoxes: ReturnType<typeof buildScene3D>['
       <boxGeometry args={[1, 1, 1]} />
       <meshStandardMaterial color="#05070d" roughness={0.9} metalness={0.1} />
     </instancedMesh>
-  );
-}
-
-// Fan hubs, drawn as two concentric instanced cylinders — a dark metal
-// housing ring and a smaller inner hub tinted by the node's status/load
-// color (the fan "glows" with the same signal the LED strip shows,
-// GPU-tray style) — only for nodes with a fan (layout-3d.ts's
-// nodeFanDisc3D already restricts this to GPU nodes with a tall-enough
-// face). Cylinders are built along their local Y axis by default; each
-// instance's quaternion turns that axis to the fan's `normal` (out of the
-// node's front, which depends on the rack's facing).
-const CYLINDER_AXIS = new THREE.Vector3(0, 1, 0);
-
-interface FanEntry {
-  fan: FanDisc3D;
-  color: string;
-  dimmed: boolean;
-}
-
-function collectFans(nodeBoxes: ReturnType<typeof buildScene3D>['nodeBoxes']): FanEntry[] {
-  const fans: FanEntry[] = [];
-  for (const entry of nodeBoxes) {
-    if (entry.fan !== null) {
-      fans.push({ fan: entry.fan, color: entry.color, dimmed: entry.dimmed });
-    }
-  }
-  return fans;
-}
-
-function NodeFans({ nodeBoxes }: { nodeBoxes: ReturnType<typeof buildScene3D>['nodeBoxes'] }) {
-  const fans = useMemo(() => collectFans(nodeBoxes), [nodeBoxes]);
-  const ringRef = useRef<THREE.InstancedMesh>(null);
-  const hubRef = useRef<THREE.InstancedMesh>(null);
-  const { invalidate } = useThree();
-  const tempMatrix = useMemo(() => new THREE.Matrix4(), []);
-  const tempScale = useMemo(() => new THREE.Vector3(), []);
-  const tempPos = useMemo(() => new THREE.Vector3(), []);
-  const tempNormal = useMemo(() => new THREE.Vector3(), []);
-  const tempQuaternion = useMemo(() => new THREE.Quaternion(), []);
-
-  useEffect(() => {
-    const ring = ringRef.current;
-    const hub = hubRef.current;
-    if (ring === null || hub === null) {
-      return;
-    }
-    fans.forEach((entry, i) => {
-      const { center, normal, outerRadius, innerRadius, depth } = entry.fan;
-      tempNormal.set(normal[0], normal[1], normal[2]);
-      tempQuaternion.setFromUnitVectors(CYLINDER_AXIS, tempNormal);
-
-      tempPos.set(center[0], center[1], center[2]);
-      tempScale.set(outerRadius, depth, outerRadius);
-      tempMatrix.compose(tempPos, tempQuaternion, tempScale);
-      ring.setMatrixAt(i, tempMatrix);
-
-      // Nudged slightly forward of the ring so the two discs don't sit
-      // exactly coplanar (which z-fights/flickers).
-      tempPos.addScaledVector(tempNormal, 0.002);
-      tempScale.set(innerRadius, depth, innerRadius);
-      tempMatrix.compose(tempPos, tempQuaternion, tempScale);
-      hub.setMatrixAt(i, tempMatrix);
-      const color = entry.dimmed ? dimColor(entry.color) : new THREE.Color(entry.color);
-      hub.setColorAt(i, color);
-    });
-    ring.instanceMatrix.needsUpdate = true;
-    hub.instanceMatrix.needsUpdate = true;
-    if (hub.instanceColor !== null) {
-      hub.instanceColor.needsUpdate = true;
-    }
-    ring.computeBoundingSphere();
-    hub.computeBoundingSphere();
-    invalidate();
-  }, [fans, tempMatrix, tempScale, tempPos, tempNormal, tempQuaternion, invalidate]);
-
-  if (fans.length === 0) {
-    return null;
-  }
-
-  return (
-    <>
-      <instancedMesh ref={ringRef} args={[undefined, undefined, fans.length]} raycast={() => null}>
-        <cylinderGeometry args={[1, 1, 1, 24]} />
-        <meshStandardMaterial color="#475569" roughness={0.4} metalness={0.6} />
-      </instancedMesh>
-      <instancedMesh ref={hubRef} args={[undefined, undefined, fans.length]} raycast={() => null}>
-        <cylinderGeometry args={[1, 1, 1, 16]} />
-        {/* Unlit, like NodeAccents' LED strip — the hub reads as glowing,
-            not shaded. */}
-        <meshBasicMaterial toneMapped={false} />
-      </instancedMesh>
-    </>
   );
 }
 
@@ -940,6 +852,7 @@ function RackScene3D({
   fixtures,
   floorTileMeters,
   tabsSlot,
+  viewToggle,
   density,
   onDensityChange,
   colorMode,
@@ -954,6 +867,7 @@ function RackScene3D({
   activeNode,
   onSelect,
   onCloseDetail,
+  theme,
 }: RackScene3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -999,23 +913,67 @@ function RackScene3D({
     requestLockRef.current?.();
   }, [isLocked, hoveredNode, onSelect]);
 
-  // Right-click also releases the mouse, alongside Esc (the browser's own
-  // pointer-lock exit) — a second, more discoverable way out for anyone
-  // who doesn't know the Esc convention. `preventDefault` so the browser's
-  // own context menu doesn't pop up over the canvas on the same click.
+  // The canvas never shows the browser's context menu: right-click is the
+  // release-the-mouse control (see the effect below).
   function handleCanvasContextMenu(event: ReactMouseEvent<HTMLDivElement>) {
     event.preventDefault();
-    if (isLocked) {
-      requestUnlockRef.current?.();
-    }
   }
+
+  // Right-click releases the mouse. Listened for as a raw right-button
+  // press on the document, not `contextmenu`: under Pointer Lock browsers
+  // don't reliably fire `contextmenu` (and some fire it only on release),
+  // but mouse button events always reach the locked element. This is the
+  // way out that keeps fullscreen — Esc also exits fullscreen in most
+  // browsers (see the keyboard-lock effect below).
+  useEffect(() => {
+    if (!isLocked) {
+      return undefined;
+    }
+    function handleMouseDown(event: MouseEvent) {
+      if (event.button === 2) {
+        event.preventDefault();
+        requestUnlockRef.current?.();
+      }
+    }
+    document.addEventListener('mousedown', handleMouseDown, true);
+    return () => document.removeEventListener('mousedown', handleMouseDown, true);
+  }, [isLocked]);
+
+  // Mirrors `isLocked` for event handlers registered once, plus when the
+  // lock last ended: Esc both releases Pointer Lock (browser default) and
+  // reaches our keydown listeners, and that same press must not also exit
+  // the CSS-fallback fullscreen.
+  const isLockedRef = useRef(false);
+  const lastUnlockAtRef = useRef(0);
+  useEffect(() => {
+    if (isLockedRef.current && !isLocked) {
+      lastUnlockAtRef.current = Date.now();
+    }
+    isLockedRef.current = isLocked;
+  }, [isLocked]);
 
   useEffect(() => {
     function handleFullscreenChange() {
-      setIsFullscreen(document.fullscreenElement === containerRef.current);
+      const inFullscreen = document.fullscreenElement === containerRef.current;
+      setIsFullscreen(inFullscreen);
+      // Chromium's Keyboard Lock: while fullscreen, a tap of Esc is
+      // delivered to the page (we use it to release the mouse) and the
+      // browser only leaves fullscreen when Esc is held. Elsewhere this API
+      // doesn't exist and Esc keeps its usual meaning; right-click still
+      // releases the mouse without leaving fullscreen.
+      const keyboard = (navigator as Navigator & { keyboard?: { lock?: (keys: string[]) => Promise<void>; unlock?: () => void } })
+        .keyboard;
+      if (inFullscreen) {
+        keyboard?.lock?.(['Escape']).catch(() => {});
+      } else {
+        keyboard?.unlock?.();
+      }
     }
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      (navigator as Navigator & { keyboard?: { unlock?: () => void } }).keyboard?.unlock?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -1023,7 +981,8 @@ function RackScene3D({
       return undefined;
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      // An Esc that just released the mouse doesn't also leave fullscreen.
+      if (event.key === 'Escape' && !isLockedRef.current && Date.now() - lastUnlockAtRef.current > 300) {
         setIsFullscreen(false);
       }
     }
@@ -1050,6 +1009,14 @@ function RackScene3D({
   }
 
   function handleCanvasKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    // Only reaches the page under Keyboard Lock (real fullscreen in
+    // Chromium) or when the mouse isn't locked: release the mouse, stay
+    // fullscreen.
+    if (event.key === 'Escape' && isLockedRef.current) {
+      event.preventDefault();
+      requestUnlockRef.current?.();
+      return;
+    }
     if (event.key === 'Shift') {
       runRef.current = true;
     }
@@ -1129,7 +1096,7 @@ function RackScene3D({
     >
       <div
         role="application"
-        aria-label={`${title}, 3-D view. Click to look around with the mouse, W A S D to move, Q and E to fly down and up, right-click or Escape to release the mouse.`}
+        aria-label={`${title}, 3-D view. Click to look around with the mouse, W A S D to move, Q and E to fly down and up, right-click to release the mouse.`}
         tabIndex={0}
         onClick={handleCanvasClick}
         onContextMenu={handleCanvasContextMenu}
@@ -1164,10 +1131,15 @@ function RackScene3D({
           />
           <Fixtures fixtures={scene.fixtures} />
           <RackFrames frames={scene.frames} />
-          <NodeInstances nodeBoxes={scene.nodeBoxes} onSelect={onSelect} onHover={setHoveredNode} locked={isLocked} />
-          <NodeAccents nodeBoxes={scene.nodeBoxes} />
-          <NodeVents nodeBoxes={scene.nodeBoxes} />
-          <NodeFans nodeBoxes={scene.nodeBoxes} />
+          <NodeInstances
+            nodeBoxes={scene.nodeBoxes}
+            onSelect={onSelect}
+            onHover={setHoveredNode}
+            locked={isLocked}
+            matte={theme.matte}
+          />
+          {theme.details ? <NodeAccents nodeBoxes={scene.nodeBoxes} /> : null}
+          {theme.details ? <NodeVents nodeBoxes={scene.nodeBoxes} /> : null}
           <ActiveHighlight nodeBoxes={scene.nodeBoxes} />
           <HoverHighlight nodeBoxes={scene.nodeBoxes} hoveredNode={hoveredNode} />
           <Controls
@@ -1203,7 +1175,7 @@ function RackScene3D({
 
       <p className="pointer-events-none absolute bottom-2 left-2 z-10 rounded bg-slate-900/70 px-2 py-1 text-[11px] text-slate-300">
         {isLocked
-          ? 'Mouse look · W A S D to move · Q / E to fly down / up · hold Shift to run · click a node to select · right-click or Esc to release the mouse'
+          ? 'Mouse look · W A S D to move · Q / E to fly down / up · hold Shift to run · click a node to select · right-click to release the mouse'
           : 'Click to enable mouse look and flight controls (W A S D, Q / E up/down, hold Shift to run)'}
       </p>
 
@@ -1219,6 +1191,7 @@ function RackScene3D({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {viewToggle}
           <button
             type="button"
             onClick={() => setResetSignal((prev) => prev + 1)}

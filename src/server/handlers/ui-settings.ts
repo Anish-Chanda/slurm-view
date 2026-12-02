@@ -27,9 +27,11 @@ const uiSettingsUpdateBodySchema = z
       })
       .strict()
       .optional(),
+    rackTheme: z.enum(['hardware', 'flat', 'light']).optional(),
     features: z
       .object({
         rackTopologyView: z.boolean().optional(),
+        snapshotUsageChart: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -49,6 +51,7 @@ function toUiSettingsResponse(): UiSettingsResponse {
       title: config.ui.navbar.title,
       color: config.ui.navbar.color,
     },
+    rackTheme: config.ui.rackTheme,
     topology: {
       maxRacksPerRow: config.topology?.maxRacksPerRow ?? DEFAULT_MAX_RACKS_PER_ROW,
       rackOrder: config.topology?.rackOrder ?? [],
@@ -56,6 +59,7 @@ function toUiSettingsResponse(): UiSettingsResponse {
     features: {
       snapshotHistory: config.features.snapshotHistory,
       rackTopologyView: config.features.rackTopologyView,
+      snapshotUsageChart: config.features.snapshotUsageChart,
     },
     snapshots: {
       intervalMinutes: config.snapshots.intervalMinutes,
@@ -74,8 +78,11 @@ function toConfigUpdate(body: UiSettingsUpdateRequest): Record<string, unknown> 
   if (body.topology) {
     update.topology = body.topology;
   }
-  if (body.charts) {
-    update.ui = { charts: body.charts };
+  if (body.charts || body.rackTheme) {
+    update.ui = {
+      ...(body.charts ? { charts: body.charts } : {}),
+      ...(body.rackTheme ? { rackTheme: body.rackTheme } : {}),
+    };
   }
   if (body.features) {
     update.features = body.features;

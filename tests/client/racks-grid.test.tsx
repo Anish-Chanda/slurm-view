@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DOTTED_GRID_STYLE, RacksGrid } from '../../src/client/features/racks/RacksGrid';
 import { DEFAULT_RACK_FILTERS } from '../../src/client/features/racks/rack-filters';
+import { RACK_THEMES } from '../../src/client/features/racks/rack-theme';
 import type { TopologyRackDto } from '../../src/shared/api/v1/topology';
 
 function rack(id: string): TopologyRackDto {
@@ -29,6 +30,7 @@ function renderGrid(props: Partial<Parameters<typeof RacksGrid>[0]> = {}) {
       activeNode={null}
       onSelect={() => {}}
       onCloseDetail={() => {}}
+      theme={RACK_THEMES.hardware}
       {...props}
     />,
   );
@@ -49,37 +51,62 @@ function renderGrid(props: Partial<Parameters<typeof RacksGrid>[0]> = {}) {
 // (`repeat(N, max-content)`), which sizes columns from each rack's real
 // rendered width and needs no width estimate to keep in sync with
 // RackColumn's markup.
-describe('RacksGrid row-wrap behavior', () => {
-  test('is a flex row by default (the single-pod horizontal-scroll strip), not a grid', () => {
+describe('RacksGrid row layout', () => {
+  test('without a row width, racks wrap instead of scrolling sideways', () => {
     renderGrid();
-    const container = screen.getByLabelText('Rack A01').closest('.rack-layout') as HTMLElement;
-    expect(container.className).toContain('flex');
-    expect(container.className).not.toContain('flex-wrap');
-    expect(container.className).not.toContain('grid');
-  });
-
-  test('switches to a grid with exactly maxRacksPerRow columns, not an estimated flex width', () => {
-    renderGrid({ maxRacksPerRow: 7 });
-    const container = screen.getByLabelText('Rack A01').closest('.rack-layout') as HTMLElement;
-    expect(container.className).toContain('grid');
-    expect(container.className).not.toContain('flex-wrap');
-    expect(container.style.gridTemplateColumns).toBe('repeat(7, max-content)');
-    expect(container.style.width).toBe('');
-    expect(container.style.maxWidth).toBe('');
-  });
-
-  test('the combined view (wrap=true, no maxRacksPerRow) stays flex-wrap, unbounded by a column count', () => {
-    renderGrid({ wrap: true });
     const container = screen.getByLabelText('Rack A01').closest('.rack-layout') as HTMLElement;
     expect(container.className).toContain('flex-wrap');
     expect(container.className).not.toContain('grid');
   });
 
-  test('maxRacksPerRow takes the grid layout even when wrap is also true', () => {
-    renderGrid({ wrap: true, maxRacksPerRow: 3 });
+  test('with a row width but no layout to measure (jsdom), uses exactly maxRacksPerRow columns', () => {
+    renderGrid({ maxRacksPerRow: 7 });
     const container = screen.getByLabelText('Rack A01').closest('.rack-layout') as HTMLElement;
     expect(container.className).toContain('grid');
-    expect(container.style.gridTemplateColumns).toBe('repeat(3, max-content)');
+    expect(container.style.gridTemplateColumns).toBe('repeat(7, max-content)');
+  });
+
+  test('never shows more racks per row than fit, measured from the real rack width', () => {
+    // A 600px-wide area and 160px racks with a 16px gap fit 3 per row,
+    // so a saved 7 is capped to 3.
+    const observed: ResizeObserverCallback[] = [];
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        observed.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    };
+    const width = jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(160);
+    const clientWidth = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    try {
+      renderGrid({ maxRacksPerRow: 7, racks: ['A01', 'A02', 'A03', 'A04', 'A05'].map((id) => ({ rack: rack(id) })) });
+      const container = screen.getByLabelText('Rack A01').closest('.rack-layout') as HTMLElement;
+      expect(container.style.gridTemplateColumns).toBe('repeat(3, max-content)');
+      expect(observed.length).toBeGreaterThan(0);
+    } finally {
+      width.mockRestore();
+      clientWidth.mockRestore();
+      delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    }
+  });
+
+  test('the Hardware theme draws a dark canvas', () => {
+    renderGrid();
+    expect((screen.getByLabelText('Rack A01').closest('.rack-scroll') as HTMLElement).className).toContain('bg-slate-900');
+  });
+
+  test('the Light theme draws a light canvas with the classic cabinet', () => {
+    renderGrid({ theme: RACK_THEMES.light });
+    expect((screen.getByLabelText('Rack A01').closest('.rack-scroll') as HTMLElement).className).toContain('bg-slate-50');
+    expect(screen.getByLabelText('Rack A01').className).toContain('border-2');
+  });
+
+  test('inline, the canvas has no scroll box of its own', () => {
+    renderGrid();
+    const canvas = screen.getByLabelText('Rack A01').closest('.rack-scroll') as HTMLElement;
+    expect(canvas.className).not.toContain('overflow-auto');
+    expect(canvas.className).not.toMatch(/max-h-/);
   });
 });
 
@@ -164,7 +191,7 @@ describe('RacksGrid filters live inside the component', () => {
     expect(screen.getByLabelText('Status')).toBeTruthy();
     expect(screen.getByLabelText('Partition')).toBeTruthy();
     expect(screen.getByLabelText('Color by')).toBeTruthy();
-    expect(screen.getByLabelText('View')).toBeTruthy();
+    expect(screen.getByLabelText('Rack scale')).toBeTruthy();
   });
 
 });

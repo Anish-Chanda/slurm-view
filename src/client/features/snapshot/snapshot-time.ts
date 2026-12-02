@@ -65,6 +65,15 @@ function regularSnapshotCount(policy: SnapshotsViewPolicy): number {
   return Math.floor((policy.retentionDays * 24 * 60) / policy.intervalMinutes);
 }
 
+// Cluster CPU allocation (0-1) recorded with the snapshot taken at `at`.
+// There is no store, so this is the same diurnal curve the dummy synthesis
+// builds its past snapshots from; a real store would return the value it
+// saved. Drives the slider's usage bars and the high-usage rule below, so
+// both always agree.
+function snapshotUsage(at: Date): number {
+  return diurnalLoadFactor(at);
+}
+
 // The high-usage snapshots the store would keep past regular retention
 // (Meeting 6: "also save snapshots of high usage"): one per busy stretch —
 // a run of consecutive interval snapshots at or above
@@ -81,7 +90,7 @@ function highUsageSnapshotTimes(now: Date, policy: SnapshotsViewPolicy): Date[] 
   const peaks: Date[] = [];
   let runPeak: { at: number; load: number } | null = null;
   for (let t = Math.ceil(earliest / intervalMs) * intervalMs; t <= latest; t += intervalMs) {
-    const load = diurnalLoadFactor(new Date(t));
+    const load = snapshotUsage(new Date(t));
     if (load >= policy.highUsage.minCpuAllocation) {
       if (runPeak === null || load > runPeak.load) {
         runPeak = { at: t, load };
@@ -153,5 +162,6 @@ export {
   mulberry32,
   regularSnapshotCount,
   regularSnapshotTimes,
+  snapshotUsage,
 };
 export type { SnapshotRange };

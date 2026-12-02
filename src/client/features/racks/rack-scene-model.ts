@@ -13,20 +13,14 @@ import {
   fallbackPlacement,
   fixtureBox3D,
   nodeAccentBox3D,
-  nodeFanDisc3D,
   nodeLocalBox,
   nodeVentBoxes3D,
   placeBox,
-  placeFan,
   rackFrameBox3D,
 } from './layout-3d.ts';
-import type { Box3D, FanDisc3D, FloorPlacement } from './layout-3d.ts';
+import type { Box3D, FloorPlacement } from './layout-3d.ts';
 import type { RacksGridRack } from './RacksGrid.tsx';
 import type { TopologyFixtureDto, TopologyFixtureKind, TopologyNodeDto } from '../../../shared/api/v1/topology.ts';
-
-function nodeHasGpu(node: TopologyNodeDto): boolean {
-  return node.gpus !== null && node.gpus > 0;
-}
 
 interface SceneNodeBox {
   key: string;
@@ -34,15 +28,13 @@ interface SceneNodeBox {
   box: Box3D;
   // The node's outer casing color: the status/load color itself (same
   // value as `color`), so the casing carries the signal, not just the LED
-  // strip. The metal material and vent/fan/LED detail keep it reading as
+  // strip. The metal material and vent/LED detail keep it reading as
   // lit hardware rather than a flat-filled box.
   bodyColor: string;
   // Front-panel "LED strip" (layout-3d.ts's nodeAccentBox3D).
   accentBox: Box3D;
   // Dark bezel vent slits (layout-3d.ts's nodeVentBoxes3D).
   ventBoxes: Box3D[];
-  // A fan hub, only for GPU nodes with a face tall enough to read as one.
-  fan: FanDisc3D | null;
   color: string;
   // Non-matching nodes under an active search/filter fade out, mirroring
   // the 2-D view's `opacity-20 saturate-50` treatment, rather than
@@ -177,7 +169,6 @@ function buildScene3D(
       box.nodes.forEach((node, nodeIndex) => {
         const slot = chassisSlot(nodeIndex, box.columns, box.rows);
         const local = nodeLocalBox(placement, rackHeightUnits, box.u, box.height, slot);
-        const localFan = nodeHasGpu(node) ? nodeFanDisc3D(local) : null;
         const color = nodeColor3D(node, colorMode, loadScale);
         nodeBoxes.push({
           key: `${pod}/${rack.id}/${node.name}`,
@@ -186,7 +177,6 @@ function buildScene3D(
           bodyColor: color,
           accentBox: placeBox(nodeAccentBox3D(local), placement),
           ventBoxes: nodeVentBoxes3D(local).map((vent) => placeBox(vent, placement)),
-          fan: localFan !== null ? placeFan(localFan, placement) : null,
           color,
           dimmed: !nodeMatches(node, search, filters),
           active: node.name === activeNode?.name,

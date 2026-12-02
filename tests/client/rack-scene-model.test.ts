@@ -223,22 +223,6 @@ describe('buildScene3D', () => {
     expect(scene.nodeBoxes[0]!.ventBoxes.length).toBeGreaterThan(0);
   });
 
-  test('a fan hub only appears for a GPU node on a tall-enough box', () => {
-    const racks: RacksGridRack[] = [
-      {
-        rack: rack('A01', [
-          box(1, 4, [node('tall-gpu', { gpus: 2 })]),
-          box(5, 1, [node('short-gpu', { gpus: 2 })]),
-          box(6, 4, [node('tall-cpu')]),
-        ]),
-      },
-    ];
-    const scene = buildScene3D(racks, 42, 'status', SCALE, '', DEFAULT_RACK_FILTERS, null);
-    expect(scene.nodeBoxes.find((b) => b.node.name === 'tall-gpu')!.fan).not.toBeNull();
-    expect(scene.nodeBoxes.find((b) => b.node.name === 'short-gpu')!.fan).toBeNull();
-    expect(scene.nodeBoxes.find((b) => b.node.name === 'tall-cpu')!.fan).toBeNull();
-  });
-
   test('bounds cover every rack frame, with some margin', () => {
     const racks: RacksGridRack[] = [
       { rack: rack('AD46', [], { x: 0, y: 0 }) },
