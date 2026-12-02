@@ -214,11 +214,19 @@ fn envelope_array<'a>(envelope: &'a Value, key: &str) -> Result<&'a Vec<Value>, 
 }
 
 pub fn parse_jobs(stdout: &str) -> Result<Vec<Job>, SlurmError> {
-    let envelope = parse_envelope(stdout)?;
-    envelope_array(&envelope, "jobs")?
+    parse_job_records(stdout)?
         .iter()
         .map(normalize_job)
         .collect()
+}
+
+pub(crate) fn parse_job_records(stdout: &str) -> Result<Vec<Value>, SlurmError> {
+    let mut envelope = parse_envelope(stdout)?;
+    envelope
+        .get_mut("jobs")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .ok_or_else(|| SlurmError::Invalid("response has no jobs array".to_owned()))
 }
 
 pub fn parse_nodes(stdout: &str) -> Result<Vec<Node>, SlurmError> {
@@ -237,7 +245,7 @@ pub fn parse_partitions(stdout: &str) -> Result<Vec<Partition>, SlurmError> {
         .collect()
 }
 
-fn normalize_job(raw: &Value) -> Result<Job, SlurmError> {
+pub(crate) fn normalize_job(raw: &Value) -> Result<Job, SlurmError> {
     let job_id = slurm_number(raw.get("job_id"));
     if !job_id.set {
         return Err(SlurmError::Invalid("job without job_id".to_owned()));
@@ -389,7 +397,10 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/server/v1/fixtures");
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/server/v1/fixtures"
+    );
 
     fn fixture(name: &str) -> String {
         std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap()
@@ -405,7 +416,10 @@ mod tests {
     #[test]
     fn normalizes_slurm_numbers() {
         let parse = |s: &str| slurm_number(Some(&serde_json::from_str(s).unwrap()));
-        assert_eq!(parse(r#"{"number":5,"set":true,"infinite":false}"#).number, 5);
+        assert_eq!(
+            parse(r#"{"number":5,"set":true,"infinite":false}"#).number,
+            5
+        );
         assert!(!parse(r#"{"number":0,"set":false,"infinite":false}"#).set);
         assert!(parse(r#"{"number":0,"set":false,"infinite":true}"#).infinite);
         assert_eq!(parse("7").number, 7);

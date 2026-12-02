@@ -78,7 +78,12 @@ pub async fn collect(
                 ..Default::default()
             });
         }
-        "jobs" if t.is_empty() => ("squeue", vec!["--noheader", "--array", "--states=R,PD,CD", queue_format]),
+        "jobs" if t.is_empty() => (
+            "squeue",
+            vec!["--noheader", "--array", "--states=R,PD,CD", queue_format],
+        ),
+        "activeJobRecords" if t.is_empty() => ("squeue", vec![&json, "--states=R,PD"]),
+        "jobRecords" if t.is_empty() => ("squeue", vec![&json, "--states=R,PD,CD"]),
         "nodes" if t.is_empty() => ("scontrol", vec![&json, "show", "node"]),
         "partitions" if t.is_empty() => ("scontrol", vec![&json, "show", "partition"]),
         "partition" if name => ("scontrol", vec![&json, "show", "partition", t]),
@@ -94,7 +99,19 @@ pub async fn collect(
         "weights" if t.is_empty() => ("sprio", vec!["-w"]),
         "priority" if id => ("sprio", vec!["-j", t]),
         "normalizedPriority" if id => ("sprio", vec!["-n", "-j", t]),
-        "arrayTasks" if id => ("sacct", vec![&array_id, "--array", "--allocations", "--allusers", "--local", "--noheader", "--parsable2", "--format=JobID,State,ExitCode,ElapsedRaw,NodeList"]),
+        "arrayTasks" if id => (
+            "sacct",
+            vec![
+                &array_id,
+                "--array",
+                "--allocations",
+                "--allusers",
+                "--local",
+                "--noheader",
+                "--parsable2",
+                "--format=JobID,State,ExitCode,ElapsedRaw,NodeList",
+            ],
+        ),
         "efficiency" if id => ("seff", vec![t]),
         _ => {
             return Err(Status::invalid_argument(

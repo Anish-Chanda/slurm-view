@@ -9,6 +9,7 @@ COPY src/rpc/build.rs ./
 COPY src/rpc/src ./src
 COPY src/rpc/migrations ./migrations
 COPY proto/slurmview.proto /proto/slurmview.proto
+COPY config.d/default.yaml /config.d/default.yaml
 RUN cargo build --release
 
 FROM debian:trixie-slim

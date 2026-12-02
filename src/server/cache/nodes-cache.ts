@@ -52,7 +52,7 @@ class NodesCache {
         signal,
         timeoutMs: NODES_COMMAND_TIMEOUT_MS,
         maxBufferBytes: NODES_COMMAND_MAX_BUFFER_BYTES,
-      }, refresh);
+      }, refresh, this.context.snapshotMs);
       return createNodeSnapshot(parseNodesStdout(this.context.parser, result.stdout), new Date(result.capturedAtMs));
     }
     const nodes = await fetchNodes(this.context, { signal });

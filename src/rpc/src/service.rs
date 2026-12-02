@@ -15,9 +15,10 @@ use crate::history::{StatsHistory, unix_now};
 use crate::slurm::{Slurm, SlurmError};
 use crate::slurmview::slurm_view_server::SlurmView;
 use crate::slurmview::{
-    SchedulerReadRequest, SchedulerReadResponse, CacheParameters, GetJobRequest, GetJobResponse, GetStatsHistoryRequest,
+    CacheParameters, GetJobRequest, GetJobResponse, GetStatsHistoryRequest,
     GetStatsHistoryResponse, ListJobsRequest, ListJobsResponse, ListNodesRequest,
-    ListNodesResponse, ListPartitionsRequest, ListPartitionsResponse,
+    ListNodesResponse, ListPartitionsRequest, ListPartitionsResponse, SchedulerReadRequest,
+    SchedulerReadResponse,
 };
 
 const JOBS_TTL_SECS: u64 = 10;
@@ -111,9 +112,7 @@ impl SlurmViewService {
         Fut: Future<Output = Result<Resp, ServiceError>>,
     {
         let (metadata, _, mut message) = request.into_parts();
-        let bypass = message
-            .take_cache_params()
-            .is_some_and(|p| p.bypass_cache);
+        let bypass = message.take_cache_params().is_some_and(|p| p.bypass_cache);
         let key = request_key(method, &metadata, &message.encode_to_vec());
 
         if !bypass && let Some((body, ttl)) = self.cache.get::<Resp>(&key).await {
@@ -144,8 +143,36 @@ impl SlurmView for SlurmViewService {
             return Err(Status::failed_precondition("shared OOD reads are disabled"));
         }
         let (metadata, _, mut req) = request.into_parts();
+        if req.operation == "snapshots" || req.snapshot_ms.is_some() {
+            let ms = req.snapshot_ms.unwrap_or_default();
+            let stdout = if req.operation == "snapshots" {
+                match &self.history {
+                    Some(h) => h
+                        .snapshot_index()
+                        .await
+                        .map_err(|_| Status::unavailable("history database unavailable"))?,
+                    None => "[]".into(),
+                }
+            } else {
+                self.history
+                    .as_ref()
+                    .ok_or_else(|| Status::failed_precondition("history disabled"))?
+                    .snapshot_read(ms, &req.operation, &req.target)
+                    .await
+                    .map_err(|_| Status::unavailable("history database unavailable"))?
+                    .ok_or_else(|| Status::not_found("snapshot unavailable"))?
+            };
+            return Ok(Response::new(SchedulerReadResponse {
+                stdout,
+                captured_at_ms: ms,
+                ..Default::default()
+            }));
+        }
         let bypass = req.cache_params.take().is_some_and(|p| p.bypass_cache);
-        let key = request_key("ReadScheduler", &metadata, &req.encode_to_vec());
+        if matches!(req.operation.as_str(), "jobRecords" | "activeJobRecords") {
+            return Err(Status::invalid_argument("internal sampler operation"));
+        }
+        let key = request_key("ReadScheduler.v2", &metadata, &req.encode_to_vec());
         let ttl = crate::scheduler_read::ttl(&req.operation);
         // Bound lock storage while serializing concurrent misses for the same key.
         let slot =
@@ -208,10 +235,15 @@ impl SlurmView for SlurmViewService {
         &self,
         request: Request<ListPartitionsRequest>,
     ) -> Result<Response<ListPartitionsResponse>, Status> {
-        self.cached("ListPartitions", PARTITIONS_TTL_SECS, request, |_| async move {
-            let partitions = self.slurm.list_partitions().await?;
-            Ok(ListPartitionsResponse { partitions })
-        })
+        self.cached(
+            "ListPartitions",
+            PARTITIONS_TTL_SECS,
+            request,
+            |_| async move {
+                let partitions = self.slurm.list_partitions().await?;
+                Ok(ListPartitionsResponse { partitions })
+            },
+        )
         .await
     }
 
@@ -266,7 +298,13 @@ fn resolve_window(req: &GetStatsHistoryRequest, now: i64) -> Result<(i64, i64, i
     let bucket = match req.bucket_seconds.filter(|&b| b > 0) {
         Some(b) => i64::try_from(b).map_err(|_| "bucketSeconds is too large".to_owned())?,
         // Whole minutes, at least one.
-        None => ((span as u64).div_ceil(TARGET_POINTS as u64).div_ceil(60).max(1) * 60) as i64,
+        None => {
+            ((span as u64)
+                .div_ceil(TARGET_POINTS as u64)
+                .div_ceil(60)
+                .max(1)
+                * 60) as i64
+        }
     };
     if span / bucket > MAX_POINTS {
         return Err(format!(
@@ -280,7 +318,10 @@ fn resolve_window(req: &GetStatsHistoryRequest, now: i64) -> Result<(i64, i64, i
 fn with_cache_metadata<T>(body: T, status: CacheStatus, ttl_secs: u64) -> Response<T> {
     let mut response = Response::new(body);
     let metadata = response.metadata_mut();
-    metadata.insert("x-slurmview-cache", MetadataValue::from_static(status.as_str()));
+    metadata.insert(
+        "x-slurmview-cache",
+        MetadataValue::from_static(status.as_str()),
+    );
     metadata.insert("x-slurmview-cache-ttl", MetadataValue::from(ttl_secs));
     response
 }

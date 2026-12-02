@@ -49,27 +49,35 @@ impl CacheStatus {
 
 #[derive(Clone)]
 pub struct RequestCache {
-    redis: Option<redis::aio::ConnectionManager>,
+    redis: std::sync::Arc<std::sync::OnceLock<redis::aio::ConnectionManager>>,
 }
 
 impl RequestCache {
     pub fn new(redis: redis::aio::ConnectionManager) -> Self {
-        Self { redis: Some(redis) }
+        Self {
+            redis: std::sync::Arc::new(std::sync::OnceLock::from(redis)),
+        }
     }
 
     /// A cache that stores nothing, for running without Redis.
     pub fn disabled() -> Self {
-        Self { redis: None }
+        Self {
+            redis: Default::default(),
+        }
+    }
+
+    pub fn enable(&self, redis: redis::aio::ConnectionManager) {
+        let _ = self.redis.set(redis);
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.redis.is_some()
+        self.redis.get().is_some()
     }
 
     /// Return the cached response body for `key` and its remaining TTL.
     /// Redis errors and undecodable bodies are treated as a miss.
     pub async fn get<T: Message + Default>(&self, key: &str) -> Option<(T, u64)> {
-        let mut conn = self.redis.clone()?;
+        let mut conn = self.redis.get().cloned()?;
         let (body, ttl): (Option<Vec<u8>>, i64) = redis::pipe()
             .get(key)
             .ttl(key)
@@ -87,7 +95,7 @@ impl RequestCache {
     /// Store the encoded response body. Failures are logged, not returned:
     /// a cache outage must not fail the request.
     pub async fn put<T: Message>(&self, key: &str, message: &T, ttl_secs: u64) {
-        let Some(mut conn) = self.redis.clone() else {
+        let Some(mut conn) = self.redis.get().cloned() else {
             return;
         };
         let result: redis::RedisResult<()> =
@@ -164,14 +172,22 @@ mod tests {
         assert_ne!(key, request_key("ListJobs", &base, b"other"));
         assert_ne!(
             key,
-            request_key("ListJobs", &metadata(&[("authorization", "Bearer y")]), b"body")
+            request_key(
+                "ListJobs",
+                &metadata(&[("authorization", "Bearer y")]),
+                b"body"
+            )
         );
     }
 
     #[test]
     fn ignores_per_call_metadata() {
         let a = metadata(&[("x-cluster", "a"), ("grpc-timeout", "5S")]);
-        let b = metadata(&[("x-cluster", "a"), ("grpc-timeout", "9S"), ("te", "trailers")]);
+        let b = metadata(&[
+            ("x-cluster", "a"),
+            ("grpc-timeout", "9S"),
+            ("te", "trailers"),
+        ]);
         assert_eq!(request_key("M", &a, b""), request_key("M", &b, b""));
     }
 

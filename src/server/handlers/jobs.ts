@@ -10,7 +10,7 @@ import {
 import type { JobDto, JobDetailsResponse, JobSummaryDto, JobsResponse, ArrayOverviewDto, ArrayTasksResponse } from '../../shared/api/v1/jobs.js';
 import { JOB_BASE_STATES } from '../models/job.js';
 import type { ArrayTasksCache } from '../cache/array-tasks-cache.js';
-import type { JobsCache } from '../cache/jobs-cache.js';
+import type { JobsCache, JobSnapshot } from '../cache/jobs-cache.js';
 import { getArrayTasks, summarizeLiveSiblings } from '../services/array-service.js';
 import type { Job } from '../models/job.js';
 import type { QueueJob } from '../models/queue-job.js';
@@ -203,7 +203,8 @@ function createJobDetailsHandler(slurmContext: SlurmContext | undefined, jobsCac
       throw new HttpError(ProblemCode.BadRequest, `Invalid job ID: ${req.params.id}`);
     }
     try {
-      const liveJob = jobsCache?.peek()?.byId.get(parsed.data) ?? null;
+      const snapshot = slurmContext.shared ? await jobsCache?.getOrLoad() : jobsCache?.peek();
+      const liveJob = snapshot?.byId.get(parsed.data) ?? null;
       const targeted = await fetchTargetedJob(slurmContext, parsed.data, { liveJob });
       if (targeted === null) {
         throw new HttpError(
@@ -211,8 +212,8 @@ function createJobDetailsHandler(slurmContext: SlurmContext | undefined, jobsCac
           `Job ${parsed.data} is no longer available in the live scheduler data. Historical accounting is not queried.`
         );
       }
-      const arrayOverview = resolveArrayOverview(targeted.job, jobsCache);
-      res.json(toJobDetailsResponse(targeted.job, targeted.arrayThrottle, arrayOverview, targeted.capturedAt));
+      const arrayOverview = resolveArrayOverview(targeted.job, snapshot);
+      res.json(toJobDetailsResponse(targeted.job, targeted.arrayThrottle, arrayOverview, slurmContext.snapshotMs ? new Date(slurmContext.snapshotMs) : targeted.capturedAt));
     } catch (error) {
       if (isMissingTargetedJob(error, parsed.data)) {
         throw new HttpError(
@@ -225,12 +226,11 @@ function createJobDetailsHandler(slurmContext: SlurmContext | undefined, jobsCac
   });
 }
 
-function resolveArrayOverview(job: Job, jobsCache?: JobsCache): ArrayOverviewDto | null {
-  if (job.arrayJobId === null || !jobsCache) {
+function resolveArrayOverview(job: Job, snapshot?: JobSnapshot): ArrayOverviewDto | null {
+  if (job.arrayJobId === null || !snapshot) {
     return null;
   }
-  const snapshot = jobsCache.peek();
-  return snapshot ? summarizeLiveSiblings(snapshot.byArrayJobId.get(job.arrayJobId) ?? []) : null;
+  return summarizeLiveSiblings(snapshot.byArrayJobId.get(job.arrayJobId) ?? []);
 }
 
 export { createJobArrayHandler, createJobDetailsHandler, createJobsHandler, jobsQuerySchema, toJobDetailsResponse, toJobDto, toJobSummaryDto, toJobsResponse };

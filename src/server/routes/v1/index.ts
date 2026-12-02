@@ -15,6 +15,8 @@ import { createStatsRouter } from './stats.js';
 import { createTopologyRouter } from './topology.js';
 import { createUiSettingsRouter } from './ui-settings.js';
 
+import { createHistoryRouter } from './history.js';
+
 interface V1RouterDeps {
   jobsCache?: JobsCache;
   arrayTasksCache?: ArrayTasksCache;
@@ -35,6 +37,7 @@ function createV1Router(deps: V1RouterDeps = {}): Router {
     res.json(body);
   });
 
+  router.use('/history', createHistoryRouter(deps.slurmContext));
   router.use('/jobs', createJobsRouter(deps.jobsCache, deps.seffRun, deps.pendingAnalysis, deps.slurmContext, deps.arrayTasksCache));
   router.use('/stats', createStatsRouter(deps.nodesCache));
   router.use('/topology', createTopologyRouter(deps.nodesCache));

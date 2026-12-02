@@ -16,12 +16,7 @@ ui:
     title: Slurm View
     color: "#e7000b"
 features:
-  # Historical rack view (Current/Snapshot toggle + date-time picker on the
-  # Node Status section). The server has no history store yet, so this is
-  # entirely a client-side demo: the browser synthesizes a plausible past
-  # snapshot from the live topology it already has — see
-  # src/client/features/racks/dummy-snapshot-history.ts and
-  # docs/meeting5.md. Flip to false to hide the toggle entirely.
+  # Show recorded dashboard history when the RPC service has PostgreSQL configured.
   snapshotHistory: true
   # Node Status's rack/3D topology section (2D rack layout, 3D view, node
   # detail panel incl. GPU row). Unlike snapshotHistory above, this is
@@ -32,9 +27,7 @@ features:
   # = cluster CPU allocation). Only shown when snapshotHistory is on.
   # User-toggleable from the Settings page; this is the default.
   snapshotUsageChart: true
-# Snapshot history policy (Meeting 6). Only read when
-# features.snapshotHistory is on. There is no history store yet, so today
-# these shape the client-side demo's slider; a real store must honor them.
+# Recording policy for the shared service.
 snapshots:
   # How often a snapshot is taken; the history slider steps by this much.
   intervalMinutes: 15

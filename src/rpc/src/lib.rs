@@ -8,3 +8,4 @@ pub mod service;
 pub mod slurm;
 pub mod stats;
 pub mod scheduler_read;
+pub mod snapshot_policy;

@@ -18,3 +18,10 @@ tonic-web = "0.14.6"
 
 [build-dependencies]
 tonic-prost-build = "0.14.6"
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]
+
+[dependencies.serde_yaml]
+version = "0.9"

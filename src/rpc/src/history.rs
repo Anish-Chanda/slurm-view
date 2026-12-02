@@ -35,6 +35,35 @@ impl StatsHistory {
         Ok(Self { pool })
     }
 
+    pub async fn snapshot_index(&self) -> Result<String, sqlx::Error> {
+        let rows: Vec<(i64, f64)> = sqlx::query_as(
+            "SELECT captured_ms, cpu_usage FROM dashboard_snapshots ORDER BY captured_ms",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(serde_json::to_string(&rows).expect("finite CPU ratios"))
+    }
+
+    pub async fn snapshot_read(
+        &self,
+        ms: i64,
+        op: &str,
+        target: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let sql = match op {
+            "nodes" => "SELECT nodes FROM dashboard_snapshots WHERE captured_ms=$1",
+            "jobs" => "SELECT queue FROM dashboard_snapshots WHERE captured_ms=$1",
+            "partitions" => "SELECT partitions FROM dashboard_snapshots WHERE captured_ms=$1",
+            "job" => return sqlx::query_scalar("SELECT jsonb_build_object('jobs', CASE WHEN details ? $2 THEN jsonb_build_array(details -> $2) WHEN details ? split_part($2, '_', 1) THEN jsonb_build_array(details -> split_part($2, '_', 1)) ELSE '[]'::jsonb END)::text FROM dashboard_snapshots WHERE captured_ms=$1")
+                .bind(ms).bind(target).fetch_optional(&self.pool).await,
+            _ => return Ok(None),
+        };
+        sqlx::query_scalar(sql)
+            .bind(ms)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
     /// Insert one sample per scope, all stamped with the same time.
     pub async fn record(
         &self,
@@ -195,6 +224,7 @@ pub struct Sampler {
     pub history: StatsHistory,
     pub interval: Duration,
     pub retention: Duration,
+    pub policy: crate::snapshot_policy::Policy,
 }
 
 impl Sampler {
@@ -202,22 +232,50 @@ impl Sampler {
     pub async fn run(self) {
         let mut ticker = tokio::time::interval(self.interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_capture = tokio::time::Instant::now();
         loop {
             ticker.tick().await;
-            if let Err(e) = self.tick().await {
+            let capture = tokio::time::Instant::now() >= next_capture;
+            if let Err(e) = self.tick(capture).await {
                 eprintln!("[stats] sample failed: {e}");
+            } else if capture {
+                next_capture += Duration::from_secs(60 * u64::from(self.policy.interval_minutes));
+                if next_capture < tokio::time::Instant::now() {
+                    next_capture = tokio::time::Instant::now()
+                        + Duration::from_secs(60 * u64::from(self.policy.interval_minutes));
+                }
             }
         }
     }
 
-    async fn tick(&self) -> Result<(), Box<dyn std::error::Error>> {
+    async fn tick(&self, capture: bool) -> Result<(), Box<dyn std::error::Error>> {
         let sampled_at = SystemTime::now();
-        let states = ["R".to_owned(), "PD".to_owned()];
-        let (nodes, jobs) = tokio::try_join!(
-            self.slurm.list_nodes(None),
-            self.slurm.list_jobs(&states, None, None),
+        let collect = |operation: &'static str| async move {
+            let req = crate::slurmview::SchedulerReadRequest {
+                operation: operation.into(),
+                ..Default::default()
+            };
+            let result = crate::scheduler_read::collect(self.slurm.parser(), &req).await?;
+            if result.exit_code != 0 {
+                return Err(tonic::Status::unavailable(operation));
+            }
+            Ok(result.stdout)
+        };
+        let (node_json, job_json) = tokio::try_join!(
+            collect("nodes"),
+            collect(if capture {
+                "jobRecords"
+            } else {
+                "activeJobRecords"
+            })
         )?;
-
+        let nodes = crate::slurm::parse_nodes(&node_json)?;
+        let records = crate::slurm::parse_job_records(&job_json)?;
+        drop(job_json);
+        let jobs = records
+            .iter()
+            .map(crate::slurm::normalize_job)
+            .collect::<Result<Vec<_>, _>>()?;
         let partitions: BTreeSet<&str> = nodes
             .iter()
             .flat_map(|n| n.partitions.iter().map(String::as_str))
@@ -238,6 +296,95 @@ impl Sampler {
         let pruned = self.history.prune(self.retention).await?;
         if pruned > 0 {
             println!("[stats] pruned {pruned} samples past retention");
+        }
+
+        if capture {
+            let (queue, partition_json) = tokio::try_join!(collect("jobs"), collect("partitions"))?;
+            crate::slurm::parse_partitions(&partition_json)?;
+            let mut details = serde_json::Map::new();
+            for (job, mut raw) in jobs.iter().zip(records) {
+                if let Some(fields) = raw.as_object_mut() {
+                    fields.retain(|key, _| {
+                        matches!(
+                            key.as_str(),
+                            "job_id"
+                                | "array_job_id"
+                                | "array_task_id"
+                                | "partition"
+                                | "name"
+                                | "user_name"
+                                | "qos"
+                                | "account"
+                                | "job_state"
+                                | "state_reason"
+                                | "time_limit"
+                                | "submit_time"
+                                | "eligible_time"
+                                | "start_time"
+                                | "end_time"
+                                | "priority"
+                                | "tasks"
+                                | "cpus_per_task"
+                                | "features"
+                                | "resv_name"
+                                | "wckey"
+                                | "batch_host"
+                                | "node_count"
+                                | "nodes"
+                                | "tres_req_str"
+                                | "tres_alloc_str"
+                                | "gres_detail"
+                                | "command"
+                                | "current_working_directory"
+                                | "standard_output"
+                                | "standard_error"
+                                | "dependency"
+                                | "exit_code"
+                                | "derived_exit_code"
+                                | "flags"
+                                | "sched_nodes"
+                                | "sched_nodelist"
+                                | "req_nodes"
+                                | "req_nodelist"
+                                | "array_throttle"
+                                | "min_memory_node"
+                                | "min_memory_cpu"
+                                | "min_memory_per_cpu"
+                                | "min_memory_per_gpu"
+                                | "num_nodes"
+                                | "user_id"
+                                | "begin_time"
+                        )
+                    });
+                }
+                details.insert(job.id.clone(), raw);
+            }
+            let summary = &samples[0].1;
+            let usage = summary.cpu_allocated as f64 / summary.cpu_configured.max(1) as f64;
+            let ms = sampled_at.duration_since(UNIX_EPOCH)?.as_millis() as i64;
+            let mut tx = self.history.pool.begin().await?;
+            sqlx::query("INSERT INTO dashboard_snapshots VALUES ($1,$2,$3,$4,$5::text::jsonb,$6)")
+                .bind(ms)
+                .bind(node_json)
+                .bind(queue)
+                .bind(partition_json)
+                .bind(serde_json::to_string(&details)?)
+                .bind(usage)
+                .execute(&mut *tx)
+                .await?;
+            let day = 86_400_000_i64;
+            let cutoff = ms - day * i64::from(self.policy.retention.days);
+            let high = &self.policy.high_usage;
+            sqlx::query("DELETE FROM dashboard_snapshots WHERE captured_ms < $1 AND (NOT $2 OR cpu_usage < $3 OR captured_ms < $4)")
+            .bind(cutoff).bind(high.enabled).bind(high.min_cpu_allocation)
+            .bind(ms - day * i64::from(high.retention_days)).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM dashboard_snapshots WHERE captured_ms IN (
+            SELECT captured_ms FROM (SELECT captured_ms, sum(pg_column_size(nodes)::bigint + pg_column_size(queue)
+            + pg_column_size(partitions) + pg_column_size(details)) OVER (ORDER BY
+            ($1 AND cpu_usage >= $2) DESC, captured_ms DESC) AS bytes FROM dashboard_snapshots) sized WHERE bytes > $3::bigint)")
+            .bind(high.enabled).bind(high.min_cpu_allocation).bind(i64::from(self.policy.retention.max_storage_mi_b) << 20)
+            .execute(&mut *tx).await?;
+            tx.commit().await?;
         }
         Ok(())
     }

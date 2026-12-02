@@ -55,7 +55,7 @@ class PartitionsCache {
         signal,
         timeoutMs: PARTITIONS_COMMAND_TIMEOUT_MS,
         maxBufferBytes: PARTITIONS_COMMAND_MAX_BUFFER_BYTES,
-      }, refresh);
+      }, refresh, this.context.snapshotMs);
       return createPartitionSnapshot(parsePartitionsStdout(this.context.parser, result.stdout), new Date(result.capturedAtMs));
     }
     const partitions = await fetchPartitions(this.context, { signal });

@@ -45,6 +45,11 @@ def ready(process, port):
 
 def fixture_commands(directory):
     directory.mkdir()
+    script = """const { formattedSqueue } = require('./tests/server/v1/formatted-squeue-fixture.ts');
+const data = require('./tests/server/v1/fixtures/v45-jobs.json');
+process.stdout.write(formattedSqueue(data.jobs));"""
+    queue = subprocess.check_output(["node", "--require", "tsx/cjs", "-e", script], cwd=ROOT)
+    (directory / "queue").write_bytes(queue)
     driver = directory / "fixture"
     driver.write_text("""#!/usr/bin/env python3
 import json, os, sys
@@ -52,9 +57,10 @@ from pathlib import Path
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 with open(os.environ["READ_LOG"], "a") as log:
-    print(name, *args, file=log)
+    print(name, repr(args), file=log)
 fixtures = Path("tests/server/v1/fixtures")
 if args == ["--json=list"]: print("v0.0.45")
+elif name == "squeue" and "--noheader" in args: sys.stdout.buffer.write(Path(sys.argv[0]).with_name("queue").read_bytes())
 elif name == "squeue" or "job" in args: print((fixtures / "v45-jobs.json").read_text())
 elif "node" in args: print((fixtures / "v45-nodes.json").read_text())
 elif "partition" in args: print(json.dumps({"partitions": [{"name": "debug"}]}))
@@ -77,7 +83,8 @@ def main():
         fixture_commands(fixtures)
         def start(cmd, port, **settings):
             env = {**os.environ, **settings}
-            env.pop("DATABASE_URL", None)
+            if "DATABASE_URL" not in settings:
+                env.pop("DATABASE_URL", None)
             process = subprocess.Popen(cmd, env=env, cwd=ROOT)
             def stop():
                 if process.poll() is None:
@@ -115,17 +122,53 @@ def main():
                 body.pop("updatedAt", None)
                 assert status == expected, (route, status, body)
             assert old == new, (route, old, new)
-        before = (temp / "central").read_text().splitlines().count("squeue --json=v0.0.45 --states=R,PD,CD")
+        before = (temp / "central").read_text().count("squeue ['--noheader'")
         time.sleep(10.1)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             refreshed = list(pool.map(lambda port: request(port, "jobs"), (first, second)))
         assert refreshed[0] == refreshed[1] and refreshed[0][0] == 200
-        after = (temp / "central").read_text().splitlines().count("squeue --json=v0.0.45 --states=R,PD,CD")
+        after = (temp / "central").read_text().count("squeue ['--noheader'")
         assert after == before + 1, (before, after)
         service.terminate()
         service.wait(timeout=5)
         assert request(first, "jobs")[0] == 503
         assert not (temp / "unexpected").exists(), "An OOD process ran a Slurm command"
+        db = os.environ.get("SLURMVIEW_TEST_DATABASE_URL")
+        if db:
+            start([ROOT / "src/rpc/target/debug/rpc"], rpc_port, **base,
+                  SLURMVIEW_SHARED_READS="1", SLURM_DATA_PARSER="v0.0.45",
+                  REDIS_URL=f"redis://127.0.0.1:{redis_port}", RPC_ADDR=f"127.0.0.1:{rpc_port}",
+                  DATABASE_URL=db, READ_LOG=str(temp / "history"))
+            for _ in range(100):
+                status, rows = request(first, "history")
+                if status == 200 and rows:
+                    break
+                time.sleep(0.1)
+            assert status == 200 and rows, (status, rows)
+            ms = rows[-1][0]
+            subprocess.run(["node", "-e", """
+const grpc = require('@grpc/grpc-js');
+const loader = require('@grpc/proto-loader');
+const { SlurmView } = grpc.loadPackageDefinition(loader.loadSync('proto/slurmview.proto', { longs: Number })).slurmview;
+const client = new SlurmView('127.0.0.1:' + process.argv[1], grpc.credentials.createInsecure());
+client.getStatsHistory({ end: Math.floor(Date.now()/1000) + 1, lookbackSeconds: 60 },
+  (error, result) => {
+    client.close();
+    if (error) throw error;
+    if (!result.points?.some(p => p.samples > 0 && p.cpuConfigured > 0)) {
+      throw Error('Expected a recorded cluster aggregate');
+    }
+  });
+""", str(rpc_port)], cwd=ROOT, check=True, timeout=10)
+            (fixtures / "queue").write_text("")
+            before_history = (temp / "history").read_text()
+            for route in ("jobs", "stats", "partitions", "topology", "jobs/101"):
+                frozen = request(first, f"history/{ms}/{route}")
+                assert frozen[0] == 200 and frozen == request(second, f"history/{ms}/{route}"), (route, frozen)
+            assert request(first, f"history/{ms}/jobs")[1]["jobs"], "Saved queue should still contain jobs"
+            assert request(first, "history/1/jobs")[0] == 404
+            assert before_history == (temp / "history").read_text()
+            print("PASS: PostgreSQL capture and history replay across two clients")
         print("PASS: HTTP parity, shared capture times, concurrent cache misses, and RPC outage")
 
 

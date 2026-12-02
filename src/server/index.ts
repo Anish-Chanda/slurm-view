@@ -3,7 +3,7 @@ import type { Express } from 'express';
 import type { Server } from 'http';
 import { createApp } from './app.js';
 import { negotiateDataParser, SlurmCompatibilityError } from './adapters/slurm/parser-version.js';
-import type { SupportedDataParser } from './adapters/slurm/parser-version.js';
+import { selectDataParser, type SupportedDataParser } from './adapters/slurm/parser-version.js';
 import { JobsCache, JOBS_POLL_INTERVAL_MS } from './cache/jobs-cache.js';
 import { ArrayTasksCache } from './cache/array-tasks-cache.js';
 import { NodesCache } from './cache/nodes-cache.js';
@@ -38,7 +38,8 @@ interface ServerRuntime {
 }
 
 async function initializeSlurm(shared?: SharedScheduler): Promise<SupportedDataParser> {
-  const parser = await negotiateDataParser(shared ? { run: () => shared.read('parser') } : {});
+  const parser = shared ? selectDataParser((await shared.read('parser')).stdout) : await negotiateDataParser();
+  if (!parser) throw new Error('RPC returned an unsupported Slurm parser');
   console.log(`[Slurm] Using data_parser ${parser}`);
   return parser;
 }
@@ -60,7 +61,7 @@ async function startServer(): Promise<ServerRuntime> {
     const detail = error instanceof SlurmCompatibilityError
       ? error.message
       : getErrorMessage(error);
-    console.error(`[Slurm] ${detail}`);
+    console.error(`[Slurm] ${address ? `RPC ${address}: ` : ''}${detail}`);
     process.exit(1);
   });
 

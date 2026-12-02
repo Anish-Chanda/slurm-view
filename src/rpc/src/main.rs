@@ -1,4 +1,3 @@
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use tonic::transport::Server;
@@ -14,9 +13,11 @@ use rpc::slurmview::slurm_view_server::SlurmViewServer;
 async fn main() -> anyhow::Result<()> {
     let redis_url =
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned());
-    let addr: SocketAddr = std::env::var("RPC_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:50051".to_owned())
-        .parse()?;
+    let listen = std::env::var("RPC_ADDR").unwrap_or_else(|_| "127.0.0.1:50051".into());
+    let addr = tokio::net::lookup_host(&listen)
+        .await?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no address for {listen}"))?;
 
     // SLURM_DATA_PARSER skips negotiation, e.g. when scontrol is a stub.
     let slurm = match std::env::var("SLURM_DATA_PARSER") {
@@ -33,7 +34,21 @@ async fn main() -> anyhow::Result<()> {
         }
         Err(e) => {
             eprintln!("Redis unavailable ({e}); running without a cache");
-            RequestCache::disabled()
+            let cache = RequestCache::disabled();
+            let retry = cache.clone();
+            tokio::spawn(async move {
+                let mut delay = 2;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(delay)).await;
+                    if let Ok(connection) = connect_redis(&redis_url).await {
+                        retry.enable(connection);
+                        println!("Caching responses in Redis");
+                        break;
+                    }
+                    delay = (delay * 2).min(60);
+                }
+            });
+            cache
         }
     };
 
@@ -55,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
                     history: history.clone(),
                     interval,
                     retention,
+                    policy: rpc::snapshot_policy::Policy::load()?,
                 }
                 .run(),
             );

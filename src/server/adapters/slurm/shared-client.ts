@@ -1,10 +1,12 @@
+import { HttpError } from '../../middleware/error-handler.js';
+import { ProblemCode } from '../../../shared/api/v1/common.js';
 import path from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import { CommandError } from './command-runner.js';
 import type { RunCommandOptions } from './command-runner.js';
 
-export type ReadOperation = 'arrayTasks' | 'parser' | 'nodes' | 'jobs' | 'partitions' | 'partition' | 'job' |
+export type ReadOperation = 'snapshots' | 'arrayTasks' | 'parser' | 'nodes' | 'jobs' | 'partitions' | 'partition' | 'job' |
   'reservation' | 'reservationText' | 'clusterName' | 'associations' | 'qos' | 'weights' |
   'priority' | 'normalizedPriority' | 'efficiency';
 
@@ -18,6 +20,7 @@ interface ReadResult {
 interface ReadRequest {
   operation: ReadOperation;
   target: string;
+  snapshotMs?: number;
   cacheParams?: { bypassCache: boolean };
 }
 
@@ -44,16 +47,18 @@ export class SharedScheduler {
     this.client.close();
   }
 
-  read(operation: ReadOperation, target = '', options: RunCommandOptions = {}, bypass = false): Promise<ReadResult> {
+  read(operation: ReadOperation, target = '', options: RunCommandOptions = {}, bypass = false, snapshotMs?: number): Promise<ReadResult> {
     return new Promise((resolve, reject) => {
       let call: grpc.ClientUnaryCall;
       const abort = () => call.cancel();
       call = this.client.readScheduler(
-        { operation, target, ...(bypass && { cacheParams: { bypassCache: true } }) },
+        { operation, target, snapshotMs, ...(bypass && { cacheParams: { bypassCache: true } }) },
         { deadline: Date.now() + (options.timeoutMs ?? 30_000) },
         (error, result) => {
           options.signal?.removeEventListener('abort', abort);
-          if (error) {
+          if (snapshotMs && error?.code === grpc.status.NOT_FOUND) {
+            reject(new HttpError(ProblemCode.NotFound, 'Snapshot is no longer available.'));
+          } else if (error) {
             const kind = error.code === grpc.status.UNIMPLEMENTED ? 'executable-not-found'
               : error.code === grpc.status.DEADLINE_EXCEEDED ? 'timeout'
               : error.code === grpc.status.CANCELLED ? 'aborted' : 'spawn-failed';

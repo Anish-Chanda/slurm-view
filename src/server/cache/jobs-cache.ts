@@ -72,7 +72,7 @@ class JobsCache {
         signal,
         timeoutMs: JOBS_COMMAND_TIMEOUT_MS,
         maxBufferBytes: JOBS_COMMAND_MAX_BUFFER_BYTES,
-      }, refresh);
+      }, refresh, this.context.snapshotMs);
       return createJobSnapshot(parseJobsStdout(result.stdout), new Date(result.capturedAtMs));
     }
     const jobs = await fetchJobs(this.context, { signal });

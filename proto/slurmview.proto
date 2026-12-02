@@ -192,6 +192,7 @@ message StatsPoint {
 // Lossless input for the existing OOD v1 parsers. The service selects every
 // executable and argument list. Only a job ID or resource name crosses the wire.
 message SchedulerReadRequest {
+  optional int64 snapshotMs = 4;
   string operation = 1;
   string target = 2;
   optional CacheParameters cacheParams = 3;
