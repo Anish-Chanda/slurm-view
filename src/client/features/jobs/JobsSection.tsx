@@ -1,3 +1,4 @@
+import { selectedSnapshot } from '../../api/base.ts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useTable } from '@tanstack/react-table';
@@ -68,7 +69,7 @@ function JobsSection() {
     staleTime: 30_000,
     // Poll the queue and refresh on remount. Focus and reconnect refetches
     // remain disabled by the query defaults.
-    refetchInterval: 30_000,
+    refetchInterval: selectedSnapshot() ? false : 30_000,
     refetchOnMount: true,
     placeholderData: keepPreviousData,
   });

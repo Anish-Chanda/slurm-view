@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { selectSnapshot, selectedSnapshot } from '../api/base.ts';
 import { fetchUiSettings } from '../api/ui-settings.ts';
 import { uiSettingsKeys } from '../api/query-keys.ts';
 import { JobsSection } from '../features/jobs/JobsSection.tsx';
@@ -10,14 +10,7 @@ import { StatsDashboard } from '../features/stats/StatsDashboard.tsx';
 import { Navbar } from '../components/Navbar.tsx';
 
 function DashboardPage() {
-  // Dashboard-wide: null is live, an ISO timestamp means every
-  // snapshot-aware section (Resource Utilization, Node Status) is showing
-  // that same past instant. Owned here, not inside either section, so
-  // scrubbing moves both together — see RacksSection.tsx and
-  // StatsDashboard.tsx for how each derives its own synthesized view from
-  // this one value.
-  const [snapshotAt, setSnapshotAt] = useState<string | null>(null);
-
+  const snapshotAt = selectedSnapshot();
   const uiSettingsQuery = useQuery({
     queryKey: uiSettingsKeys.detail,
     queryFn: ({ signal }) => fetchUiSettings({ signal }),
@@ -46,11 +39,11 @@ function DashboardPage() {
         }
       />
       <main className="mx-auto max-w-[1800px] px-5 py-5">
-        {snapshotHistoryEnabled ? (
+        {snapshotHistoryEnabled || snapshotAt ? (
           <section className="mb-8 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
             <SnapshotControls
               at={snapshotAt}
-              onChange={setSnapshotAt}
+              onChange={selectSnapshot}
               policy={uiSettingsQuery.data?.snapshots}
               showUsageChart={uiSettingsQuery.data?.features?.snapshotUsageChart ?? true}
             />

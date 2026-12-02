@@ -1,3 +1,4 @@
+import { selectedSnapshot } from '../../api/base.ts';
 import { createColumnHelper, rowPaginationFeature, tableFeatures } from '@tanstack/react-table';
 import type { ReactTable } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
@@ -78,7 +79,10 @@ const columns = columnHelper.columns([
     id: 'timeLeft',
     header: 'Time left',
     meta: { responsiveClass: 'hidden md:table-cell' } satisfies JobsColumnMeta,
-    cell: ({ row }) => formatTimeLeft(row.original),
+    cell: ({ row }) => {
+      const at = selectedSnapshot();
+      return formatTimeLeft(row.original, at ? Date.parse(at) : undefined);
+    },
   }),
   columnHelper.accessor('nodeCount', {
     id: 'nodes',

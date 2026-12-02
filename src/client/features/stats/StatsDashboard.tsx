@@ -144,7 +144,7 @@ function StatsDashboard({ snapshotAt = null }: StatsDashboardProps) {
               <button
                 type="button"
                 className="rounded bg-gray-200 px-3 py-1 hover:bg-gray-300"
-                onClick={stats.refetch}
+                onClick={() => void stats.refetch()}
               >
                 Refresh
               </button>

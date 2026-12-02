@@ -73,9 +73,6 @@ const uiSettingsKeys = {
 // The rack layout only changes when a site admin edits config.d/topology.yaml
 // and restarts; node state inside it still polls like the rest of the app
 // (see topologyKeys usage at the call site), so this key has no parameters.
-// The Snapshot tab (features.snapshotHistory) does not refetch under a
-// different key — it derives a synthesized past view from this same live
-// query client-side; see dummy-snapshot-history.ts.
 const topologyKeys = {
   all: ['topology'] as const,
   detail: ['topology', 'detail'] as const,

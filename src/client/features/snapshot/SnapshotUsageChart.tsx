@@ -2,8 +2,6 @@ import { useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 
 interface SnapshotUsageChartProps {
-  // Regular snapshot instants, oldest first (snapshot-time.ts's
-  // regularSnapshotTimes), and each one's cluster CPU allocation (0-1).
   times: Date[];
   usage: number[];
   // Position on the scrubber: an index into `times`, or `times.length` for
@@ -139,7 +137,7 @@ function SnapshotUsageChart({ times, usage, value, highUsageMin, onChange }: Sna
   const slotCenter = (index: number) => `${((index + 0.5) / slots) * 100}%`;
   const valueText =
     value === null
-      ? 'Older high-usage snapshot'
+      ? 'Recording unavailable'
       : value === liveIndex
         ? 'Live'
         : `${formatWhen(times[value]!)}, ${percent(usage[value]!)} CPU allocated`;

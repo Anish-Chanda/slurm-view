@@ -436,17 +436,16 @@ describe('RacksSection', () => {
     expect(screen.getByText(/Last updated:/)).toBeTruthy();
   });
 
-  test('a non-null snapshotAt shows the dummy-data banner and synthesized nodes, without a second fetch', async () => {
+  test('a selected capture requests node states only from its historical topology endpoint', async () => {
     const fetchMock = setupFetch();
     renderSection('2026-11-10T15:00:00.000Z');
 
     await waitFor(() => expect(screen.getByText('BD31')).toBeTruthy());
     expect(screen.getByText(/Showing a historical snapshot/)).toBeTruthy();
     expect(screen.getByText(/^Snapshot of /)).toBeTruthy();
-    // Still the same nodes/racks — the snapshot is a client-side transform
-    // of the live response, not a different dataset or a second fetch.
     expect(screen.getByLabelText(/^nova1-1:/)).toBeTruthy();
-    expect(fetchMock.mock.calls.filter((call) => String(call[0]).includes('topology'))).toHaveLength(1);
+    const routes = fetchMock.mock.calls.map(call => String(call[0])).filter(url => url.includes('topology'));
+    expect(routes).toEqual([expect.stringContaining('/history/' + Date.parse('2026-11-10T15:00:00Z') + '/topology')]);
   });
 
   test('fetch failure surfaces a retryable panel', async () => {
