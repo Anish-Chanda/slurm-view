@@ -153,4 +153,4 @@ Slurm View is available under the MIT License.
 ### Centralized Slurm reads
 
 An OOD app can use a shared Rust gRPC service and Redis for scheduler reads.
-See the [setup, visibility requirements and integration check](src/rpc/DEMO.md#connect-the-original-open-ondemand-app).
+See the [shared service and history setup](docs/shared-service.md).
