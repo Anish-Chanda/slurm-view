@@ -19,7 +19,8 @@ class AssocCache {
   ) {
     this.snapshots = new TtlDataCache<AssocSnapshot>(
       options.ttlMs ?? ASSOC_TTL_MS,
-      (signal) => fetchAssocSnapshot(this.context, { signal })
+      (signal, refresh) => fetchAssocSnapshot({ ...this.context, bypassCache: refresh }, { signal }),
+      !context.shared
     );
   }
 

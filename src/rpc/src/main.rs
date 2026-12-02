@@ -28,11 +28,11 @@ async fn main() -> anyhow::Result<()> {
     // `x-slurmview-cache: off`.
     let cache = match connect_redis(&redis_url).await {
         Ok(redis) => {
-            println!("Caching responses in Redis at {redis_url}");
+            println!("Caching responses in Redis");
             RequestCache::new(redis)
         }
         Err(e) => {
-            eprintln!("Redis at {redis_url} unavailable ({e}); running without a cache");
+            eprintln!("Redis unavailable ({e}); running without a cache");
             RequestCache::disabled()
         }
     };

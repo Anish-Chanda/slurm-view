@@ -63,7 +63,7 @@ export RPC_ADDR=127.0.0.1:50551
 Expected output:
 
 ```
-Caching responses in Redis at redis://...
+Caching responses in Redis
 Recording stats every 60s, keeping 2592000s
 SlurmView RPC listening on 127.0.0.1:50551 (data parser v0.0.45)
 ```
@@ -105,3 +105,55 @@ To make the numbers move, submit the worker load demo in another shell
 
 Stop the server with `kill %1` and the local containers with
 `podman stop sv-redis sv-pg`.
+
+## Connect the original Open OnDemand app
+
+Run one RPC process and one Redis database for the cluster and visibility
+scope. All scheduler reads use the RPC process's Unix account. Enable shared
+reads only for clients authorized to see that account's full scheduler output,
+including job commands and paths. The RPC listener uses plaintext gRPC and
+does not authenticate OOD users. Restrict access to both services accordingly.
+A loopback listener is reachable by other users on the same host. For a site
+with per-user Slurm visibility, keep direct mode until the deployment enforces
+those visibility rules. Use a separate Redis database for each scope.
+
+On the Slurm client host, enable the OOD read method when starting the service
+with the Redis configuration in step 4:
+
+```sh
+SLURMVIEW_SHARED_READS=1 RPC_ADDR=127.0.0.1:50551 ./rpc
+```
+
+Check the startup log for a Redis connection. The RPC service can run without
+Redis, in which case each request collects fresh data. PostgreSQL is optional
+for these routes. The optional history sampler makes its own scheduled reads.
+
+Build the OOD app with `npm ci && npm run build`. Set the gRPC target in the
+OOD app's process environment. For a same-host demo, launch it with:
+
+```sh
+SLURMVIEW_RPC_TARGET=127.0.0.1:50551 npm start
+```
+
+The shared connector reads jobs, nodes, partitions and diagnostic inputs on
+demand and passes them through the original v1 parsers. The jobs list and
+detail share a queue snapshot. The service serializes concurrent reads of the
+same cache key and returns the original capture time for snapshot endpoints.
+Omitting the target selects the existing direct CLI mode. A configured but
+unreachable target produces an error without issuing local Slurm commands.
+
+### Repeatable integration check
+
+With Node dependencies installed, Rust, protoc, Python 3 and `redis-server`
+available, run from the repository root:
+
+```sh
+npm run build
+cargo build --locked --manifest-path src/rpc/Cargo.toml
+python3 tests/integration/shared-cache.py
+```
+
+The check starts a temporary Redis instance, the Rust service, one direct
+Express server and two shared-mode servers. Fixture CLI programs let it compare
+HTTP responses and count Slurm calls during simultaneous reads, expiry and an
+RPC outage. The test cleans up its processes and temporary data.

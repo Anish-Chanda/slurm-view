@@ -123,7 +123,7 @@ jobs:
             LICENSE \
             "$RELEASE_DIR/"
 
-          cp -a config.d "$RELEASE_DIR/"
+          cp -a config.d proto "$RELEASE_DIR/"
           cp -a dist "$RELEASE_DIR/"
 
           # Release completeness checks.

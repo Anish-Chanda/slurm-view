@@ -10,6 +10,7 @@ package slurmview;
 //   x-slurmview-cache:     hit | miss | bypass | off (server has no Redis)
 //   x-slurmview-cache-ttl: seconds until the cached body expires
 service SlurmView {
+  rpc ReadScheduler(SchedulerReadRequest) returns (SchedulerReadResponse);
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
   rpc GetJob(GetJobRequest) returns (GetJobResponse);
   rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
@@ -186,4 +187,18 @@ message StatsPoint {
 
   double jobsRunning = 18;
   double jobsPending = 19;
+}
+
+// Lossless input for the existing OOD v1 parsers. The service selects every
+// executable and argument list. Only a job ID or resource name crosses the wire.
+message SchedulerReadRequest {
+  string operation = 1;
+  string target = 2;
+  optional CacheParameters cacheParams = 3;
+}
+message SchedulerReadResponse {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exitCode = 3;
+  int64 capturedAtMs = 4;
 }

@@ -19,7 +19,8 @@ class QosCache {
   ) {
     this.snapshots = new TtlDataCache<QosSnapshot>(
       options.ttlMs ?? QOS_TTL_MS,
-      (signal) => fetchQosSnapshot(this.context, { signal })
+      (signal, refresh) => fetchQosSnapshot({ ...this.context, bypassCache: refresh }, { signal }),
+      !context.shared
     );
   }
 

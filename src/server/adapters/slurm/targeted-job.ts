@@ -1,7 +1,7 @@
 // Fetch a job's detail-page and pending-analysis data, including requested
 // resources, dependencies, and array limits missing from the queue snapshot.
 import { z } from 'zod';
-import { runCommand } from './command-runner.js';
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 import { describeNotice, normalizeSlurmNumber, slurmNumericSchema, slurmNoticeSchema } from './schemas/common.js';
 import { rawJobSchema } from './schemas/jobs.js';
@@ -362,7 +362,7 @@ async function fetchTargetedJob(
   if (!parsed.success) {
     throw new UpstreamInvalidError(`Invalid job ID: ${jobId}`);
   }
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'job', parsed.data);
   const { stdout } = await run('scontrol', [`--json=${context.parser}`, 'show', 'job', parsed.data], {
     timeoutMs: TARGETED_JOB_COMMAND_TIMEOUT_MS,
     maxBufferBytes: TARGETED_JOB_COMMAND_MAX_BUFFER_BYTES,

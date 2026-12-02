@@ -20,7 +20,15 @@ if ! podman image exists slurmview-sandbox; then
 fi
 
 if ! podman pod exists "$POD"; then
-  podman pod create --name "$POD" >/dev/null
+  publish=()
+  rpc_listen=127.0.0.1:50551
+  shared_reads=0
+  if [[ -n "${SLURMVIEW_DEMO_PORT:-}" ]]; then
+    publish=(--publish "127.0.0.1:${SLURMVIEW_DEMO_PORT}:50551")
+    rpc_listen=0.0.0.0:50551
+    shared_reads=1
+  fi
+  podman pod create --name "$POD" "${publish[@]}" >/dev/null
   podman run -d --pod "$POD" --name sv-sb-redis docker.io/library/redis:7-alpine >/dev/null
   podman run -d --pod "$POD" --name sv-sb-pg \
     -e POSTGRES_USER=sv -e POSTGRES_PASSWORD=sv -e POSTGRES_DB=sv \
@@ -41,11 +49,10 @@ if ! podman pod exists "$POD"; then
     sleep 1
   done
 
-  podman exec -d sv-sb-slurm sh -c '
+  podman exec -d -e RPC_ADDR="$rpc_listen" -e SLURMVIEW_SHARED_READS="$shared_reads" sv-sb-slurm sh -c '
     REDIS_URL=redis://127.0.0.1:6379 \
     DATABASE_URL=postgres://sv:sv@127.0.0.1:5432/sv \
     STATS_SAMPLE_INTERVAL_SECS=${STATS_SAMPLE_INTERVAL_SECS:-10} \
-    RPC_ADDR=127.0.0.1:50551 \
     rpc > /tmp/rpc.log 2>&1'
   sleep 2
 fi

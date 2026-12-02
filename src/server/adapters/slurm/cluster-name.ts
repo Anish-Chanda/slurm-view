@@ -1,4 +1,5 @@
-import { runCommand } from './command-runner.js';
+// Scope association queries to the local controller's cluster.
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 import { UpstreamInvalidError } from './errors.js';
 
@@ -20,7 +21,7 @@ async function fetchLocalClusterName(
   context: SlurmContext,
   options: { signal?: AbortSignal } = {}
 ): Promise<string> {
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'clusterName');
   const { stdout } = await run('scontrol', ['show', 'config'], {
     timeoutMs: CLUSTER_CONFIG_TIMEOUT_MS,
     maxBufferBytes: CLUSTER_CONFIG_MAX_BUFFER_BYTES,

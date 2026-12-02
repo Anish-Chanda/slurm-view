@@ -15,7 +15,7 @@ use crate::history::{StatsHistory, unix_now};
 use crate::slurm::{Slurm, SlurmError};
 use crate::slurmview::slurm_view_server::SlurmView;
 use crate::slurmview::{
-    CacheParameters, GetJobRequest, GetJobResponse, GetStatsHistoryRequest,
+    SchedulerReadRequest, SchedulerReadResponse, CacheParameters, GetJobRequest, GetJobResponse, GetStatsHistoryRequest,
     GetStatsHistoryResponse, ListJobsRequest, ListJobsResponse, ListNodesRequest,
     ListNodesResponse, ListPartitionsRequest, ListPartitionsResponse,
 };
@@ -80,6 +80,7 @@ pub struct SlurmViewService {
     slurm: Slurm,
     cache: RequestCache,
     history: Option<StatsHistory>,
+    read_locks: std::sync::Arc<[tokio::sync::Mutex<()>; 64]>,
 }
 
 impl SlurmViewService {
@@ -88,6 +89,7 @@ impl SlurmViewService {
             slurm,
             cache,
             history,
+            read_locks: std::sync::Arc::new(std::array::from_fn(|_| tokio::sync::Mutex::new(()))),
         }
     }
 
@@ -134,6 +136,38 @@ impl SlurmViewService {
 
 #[tonic::async_trait]
 impl SlurmView for SlurmViewService {
+    async fn read_scheduler(
+        &self,
+        request: Request<SchedulerReadRequest>,
+    ) -> Result<Response<SchedulerReadResponse>, Status> {
+        if std::env::var("SLURMVIEW_SHARED_READS").as_deref() != Ok("1") {
+            return Err(Status::failed_precondition("shared OOD reads are disabled"));
+        }
+        let (metadata, _, mut req) = request.into_parts();
+        let bypass = req.cache_params.take().is_some_and(|p| p.bypass_cache);
+        let key = request_key("ReadScheduler", &metadata, &req.encode_to_vec());
+        let ttl = crate::scheduler_read::ttl(&req.operation);
+        // Bound lock storage while serializing concurrent misses for the same key.
+        let slot =
+            usize::from_str_radix(&key[key.len() - 2..], 16).unwrap() % self.read_locks.len();
+        let _guard = self.read_locks[slot].lock().await;
+        if !bypass && let Some((body, remaining)) = self.cache.get(&key).await {
+            return Ok(with_cache_metadata(body, CacheStatus::Hit, remaining));
+        }
+        let body = crate::scheduler_read::collect(self.slurm.parser(), &req).await?;
+        if crate::scheduler_read::cacheable(&req.operation, &body) {
+            self.cache.put(&key, &body, ttl).await;
+        }
+        let status = if !self.cache.is_enabled() {
+            CacheStatus::Off
+        } else if bypass {
+            CacheStatus::Bypass
+        } else {
+            CacheStatus::Miss
+        };
+        Ok(with_cache_metadata(body, status, ttl))
+    }
+
     async fn list_jobs(
         &self,
         request: Request<ListJobsRequest>,

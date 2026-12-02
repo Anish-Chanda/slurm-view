@@ -1,3 +1,4 @@
+import { SharedScheduler } from './adapters/slurm/shared-client.js';
 import type { Express } from 'express';
 import type { Server } from 'http';
 import { createApp } from './app.js';
@@ -17,7 +18,7 @@ import {
   USER_CONFIG_DIR_PATH
 } from './config/runtime-config.js';
 
-const port: number = 3000;
+const port = Number(process.env.SLURMVIEW_HTTP_PORT ?? 3000);
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -36,8 +37,8 @@ interface ServerRuntime {
   jobsPoller: PollingService;
 }
 
-async function initializeSlurm(): Promise<SupportedDataParser> {
-  const parser = await negotiateDataParser();
+async function initializeSlurm(shared?: SharedScheduler): Promise<SupportedDataParser> {
+  const parser = await negotiateDataParser(shared ? { run: () => shared.read('parser') } : {});
   console.log(`[Slurm] Using data_parser ${parser}`);
   return parser;
 }
@@ -51,9 +52,11 @@ async function startServer(): Promise<ServerRuntime> {
     process.exit(1);
   }
 
-  // Permanent Slurm incompatibility exits startup below. Later controller
-  // failures are transient and surface as 503 responses.
-  const parser = await initializeSlurm().catch((error: unknown): SupportedDataParser => {
+  // Startup exits non-zero below on permanent Slurm incompatibility.
+  // Later transient controller failures surface as 503s, never exits.
+  const address = process.env.SLURMVIEW_RPC_TARGET;
+  const shared = address ? new SharedScheduler(address) : undefined;
+  const parser = await initializeSlurm(shared).catch((error: unknown): SupportedDataParser => {
     const detail = error instanceof SlurmCompatibilityError
       ? error.message
       : getErrorMessage(error);
@@ -61,30 +64,30 @@ async function startServer(): Promise<ServerRuntime> {
     process.exit(1);
   });
 
-  const jobsCache = new JobsCache({ parser });
-  const slurmContext = { parser } as const;
-  const arrayTasksCache = new ArrayTasksCache(slurmContext);
-  const nodesCache = new NodesCache({ parser });
-  const partitionsCache = new PartitionsCache({ parser });
-  const assocCache = new AssocCache({ parser });
-  const qosCache = new QosCache({ parser });
-  const sprioWeightsCache = new SprioWeightsCache({ parser });
+  const context = { parser, shared };
+  const arrayTasksCache = new ArrayTasksCache(context);
+  const jobsCache = new JobsCache(context);
+  const nodesCache = new NodesCache(context);
+  const partitionsCache = new PartitionsCache(context);
+  const assocCache = new AssocCache(context);
+  const qosCache = new QosCache(context);
+  const sprioWeightsCache = new SprioWeightsCache(context);
 
   const jobsPoller = new PollingService(
     (signal) => jobsCache.refresh({ signal }),
     JOBS_POLL_INTERVAL_MS
   );
-  console.log('[Main Worker] Starting v1 jobs snapshot poller...');
-  jobsPoller.start();
+  if (!shared) jobsPoller.start();
 
   const app = createApp({
     jobsCache,
     arrayTasksCache,
-    slurmContext,
+    slurmContext: context,
     nodesCache,
     partitionsCache,
+    seffRun: shared ? (_exe, args, options) => shared.read('efficiency', args[0], options) : undefined,
     pendingAnalysis: {
-      slurmContext,
+      slurmContext: context,
       jobsCache,
       nodesCache,
       assocCache,
@@ -101,6 +104,7 @@ async function startServer(): Promise<ServerRuntime> {
     console.log('[Main Worker] Graceful shutdown initiated...');
 
     jobsPoller.stop();
+    shared?.close();
 
     server.close(() => {
       console.log('Express server closed.');

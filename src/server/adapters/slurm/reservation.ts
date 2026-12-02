@@ -1,6 +1,6 @@
-// Fetch one reservation. Its output has no stable JSON contract across parser
-// generations, so all fields remain nullable.
-import { runCommand } from './command-runner.js';
+// Single-reservation lookup. Reservation output has no stable JSON
+// contract across parser generations; all fields stay nullable.
+import { schedulerRunner } from './context.js';
 import { CommandError } from './command-runner.js';
 import { UpstreamInvalidError } from './errors.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
@@ -141,10 +141,10 @@ async function fetchReservationDetail(
   if (!RESERVATION_NAME_PATTERN.test(name)) {
     return null;
   }
-  const run: SlurmRunFn = context.run ?? runCommand;
-  // Use text output when this Slurm version does not support JSON. If the
-  // JSON command succeeds but returns an unusable payload, report an upstream
-  // error. Propagate aborts, timeouts, and controller failures.
+  const run: SlurmRunFn = schedulerRunner(context, 'reservation', name);
+  // Fall back to text only when this Slurm version does not support JSON
+  // output. A usable JSON command with an unusable payload is an upstream
+  // error; aborts, timeouts, and controller failures propagate.
   try {
     const json = await run('scontrol', [`--json=${context.parser}`, 'show', 'reservation', name], {
       timeoutMs: RESERVATION_COMMAND_TIMEOUT_MS,
@@ -174,7 +174,7 @@ async function fetchReservationDetail(
       throw error;
     }
   }
-  const { stdout } = await run('scontrol', ['show', 'reservation', name], {
+  const { stdout } = await schedulerRunner(context, 'reservationText', name)('scontrol', ['show', 'reservation', name], {
     timeoutMs: RESERVATION_COMMAND_TIMEOUT_MS,
     maxBufferBytes: RESERVATION_COMMAND_MAX_BUFFER_BYTES,
     signal: options.signal,
