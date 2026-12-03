@@ -60,8 +60,12 @@ with open(os.environ["READ_LOG"], "a") as log:
     print(name, repr(args), file=log)
 fixtures = Path("tests/server/v1/fixtures")
 if args == ["--json=list"]: print("v0.0.45")
+elif name == "squeue" and "--format=%T|%P" in args: print("RUNNING|debug")
 elif name == "squeue" and "--noheader" in args: sys.stdout.buffer.write(Path(sys.argv[0]).with_name("queue").read_bytes())
-elif name == "squeue" or "job" in args: print((fixtures / "v45-jobs.json").read_text())
+elif name == "squeue" or "job" in args:
+    if name == "squeue" and "--states=R,PD,CD" in args:
+        for _ in range(65): sys.stdout.write(" " * (1 << 20))
+    print((fixtures / "v45-jobs.json").read_text())
 elif "node" in args: print((fixtures / "v45-nodes.json").read_text())
 elif "partition" in args: print(json.dumps({"partitions": [{"name": "debug"}]}))
 elif name == "seff": print("CPU Efficiency: 50.00% of 01:00:00 core-walltime")
@@ -135,7 +139,7 @@ def main():
         assert not (temp / "unexpected").exists(), "An OOD process ran a Slurm command"
         db = os.environ.get("SLURMVIEW_TEST_DATABASE_URL")
         if db:
-            start([ROOT / "src/rpc/target/debug/rpc"], rpc_port, **base,
+            recorder = start([ROOT / "src/rpc/target/debug/rpc"], rpc_port, **base,
                   SLURMVIEW_SHARED_READS="1", SLURM_DATA_PARSER="v0.0.45",
                   REDIS_URL=f"redis://127.0.0.1:{redis_port}", RPC_ADDR=f"127.0.0.1:{rpc_port}",
                   DATABASE_URL=db, READ_LOG=str(temp / "history"))
@@ -168,6 +172,20 @@ client.getStatsHistory({ end: Math.floor(Date.now()/1000) + 1, lookbackSeconds: 
             assert request(first, f"history/{ms}/jobs")[1]["jobs"], "Saved queue should still contain jobs"
             assert request(first, "history/1/jobs")[0] == 404
             assert before_history == (temp / "history").read_text()
+            recorder.terminate()
+            recorder.wait(timeout=5)
+            log = temp / "bounded"
+            start([ROOT / "src/rpc/target/debug/rpc"], rpc_port, **base,
+                  SLURMVIEW_SHARED_READS="1", SLURM_DATA_PARSER="v0.0.45",
+                  REDIS_URL=f"redis://127.0.0.1:{redis_port}", RPC_ADDR=f"127.0.0.1:{rpc_port}",
+                  DATABASE_URL=db, READ_LOG=str(log), STATS_COMMAND_MAX_MIB="1", STATS_SAMPLE_INTERVAL_SECS="1")
+            for _ in range(100):
+                reads = log.read_text() if log.exists() else ""
+                if reads.count("--format=%T|%P") >= 2:
+                    break
+                time.sleep(0.1)
+            assert reads.count("--states=R,PD,CD") == 1 and reads.count("--format=%T|%P") >= 2, reads
+            print("PASS: failed full capture returns to lightweight sampling")
             print("PASS: PostgreSQL capture and history replay across two clients")
         print("PASS: HTTP parity, shared capture times, concurrent cache misses, and RPC outage")
 

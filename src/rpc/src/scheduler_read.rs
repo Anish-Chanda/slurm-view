@@ -39,21 +39,38 @@ pub fn cacheable(op: &str, response: &SchedulerReadResponse) -> bool {
             .is_none_or(|errors| errors.is_null() || errors.as_array().is_some_and(Vec::is_empty))
 }
 
-async fn read_pipe(pipe: impl AsyncRead + Unpin, limit: u64) -> Result<String, Status> {
+async fn read_pipe(
+    pipe: impl AsyncRead + Unpin,
+    limit: u64,
+    operation: &str,
+    stream: &str,
+) -> Result<String, Status> {
     let mut bytes = Vec::new();
     pipe.take(limit + 1)
         .read_to_end(&mut bytes)
         .await
         .map_err(|_| Status::unavailable("read failed"))?;
     if bytes.len() as u64 > limit {
-        return Err(Status::resource_exhausted("Slurm output too large"));
+        return Err(Status::resource_exhausted(format!(
+            "{operation}: {stream} exceeded {} MiB",
+            limit >> 20
+        )));
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 pub async fn collect(
     parser: &str,
     req: &SchedulerReadRequest,
+) -> Result<SchedulerReadResponse, Status> {
+    collect_with_limit(parser, req, 64 << 20).await
+}
+
+pub(crate) async fn collect_with_limit(
+    parser: &str,
+    req: &SchedulerReadRequest,
+    stdout_limit: u64,
 ) -> Result<SchedulerReadResponse, Status> {
     let op = req.operation.as_str();
     let t = req.target.as_str();
@@ -82,7 +99,10 @@ pub async fn collect(
             "squeue",
             vec!["--noheader", "--array", "--states=R,PD,CD", queue_format],
         ),
-        "activeJobRecords" if t.is_empty() => ("squeue", vec![&json, "--states=R,PD"]),
+        "activeJobRecords" if t.is_empty() => (
+            "squeue",
+            vec!["--noheader", "--states=R,PD", "--format=%T|%P"],
+        ),
         "jobRecords" if t.is_empty() => ("squeue", vec![&json, "--states=R,PD,CD"]),
         "nodes" if t.is_empty() => ("scontrol", vec![&json, "show", "node"]),
         "partitions" if t.is_empty() => ("scontrol", vec![&json, "show", "partition"]),
@@ -138,12 +158,16 @@ pub async fn collect(
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let (mut stdout, stderr, status) = tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::try_join!(read_pipe(out, 64 << 20), read_pipe(err, 1 << 20), async {
-            child
-                .wait()
-                .await
-                .map_err(|_| Status::unavailable("Slurm command failed"))
-        })
+        tokio::try_join!(
+            read_pipe(out, stdout_limit, op, "stdout"),
+            read_pipe(err, 1 << 20, op, "stderr"),
+            async {
+                child
+                    .wait()
+                    .await
+                    .map_err(|_| Status::unavailable("Slurm command failed"))
+            }
+        )
     })
     .await
     .map_err(|_| Status::deadline_exceeded("Slurm read timed out"))??;

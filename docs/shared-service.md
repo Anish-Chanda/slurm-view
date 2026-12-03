@@ -48,6 +48,8 @@ From the app's mounted URL, open `api/v1/history` to see recorded pairs of Unix 
 
 The service samples aggregate stats every 60 seconds by default and attempts a dashboard capture every 15 minutes on a sampling tick. Configure aggregate sampling and retention with `STATS_SAMPLE_INTERVAL_SECS` and `STATS_RETENTION_SECS`. Dashboard retention defaults to seven days, or thirty days at 85% CPU allocation and above. The 1024 MiB limit applies to stored snapshot payloads. PostgreSQL tables, indexes and aggregate samples use additional space. To customize the dashboard policy, point the RPC variable `SLURMVIEW_CONFIG` at a YAML file containing the complete `snapshots` section from `config.d/default.yaml`. Use matching site settings in the OOD app.
 
+Between full captures the sampler requests only job state and partition. Each history command can return up to 256 MiB of stdout by default. Set `STATS_COMMAND_MAX_MIB` in the RPC environment to change this limit. Allow additional process memory for parsing. A failed full capture is attempted again at the next capture interval.
+
 Omit `DATABASE_URL` for live-only operation. If Redis is unavailable at startup, RPC serves fresh reads and retries Redis in the background. An unavailable RPC target fails the OOD compatibility check at startup or returns an error to an already running app.
 
 ## Repeatable integration check

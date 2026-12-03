@@ -224,6 +224,7 @@ pub struct Sampler {
     pub history: StatsHistory,
     pub interval: Duration,
     pub retention: Duration,
+    pub stdout_limit: u64,
     pub policy: crate::snapshot_policy::Policy,
 }
 
@@ -236,14 +237,12 @@ impl Sampler {
         loop {
             ticker.tick().await;
             let capture = tokio::time::Instant::now() >= next_capture;
+            if capture {
+                next_capture = tokio::time::Instant::now()
+                    + Duration::from_secs(60 * u64::from(self.policy.interval_minutes));
+            }
             if let Err(e) = self.tick(capture).await {
                 eprintln!("[stats] sample failed: {e}");
-            } else if capture {
-                next_capture += Duration::from_secs(60 * u64::from(self.policy.interval_minutes));
-                if next_capture < tokio::time::Instant::now() {
-                    next_capture = tokio::time::Instant::now()
-                        + Duration::from_secs(60 * u64::from(self.policy.interval_minutes));
-                }
             }
         }
     }
@@ -255,13 +254,18 @@ impl Sampler {
                 operation: operation.into(),
                 ..Default::default()
             };
-            let result = crate::scheduler_read::collect(self.slurm.parser(), &req).await?;
+            let result = crate::scheduler_read::collect_with_limit(
+                self.slurm.parser(),
+                &req,
+                self.stdout_limit,
+            )
+            .await?;
             if result.exit_code != 0 {
                 return Err(tonic::Status::unavailable(operation));
             }
             Ok(result.stdout)
         };
-        let (node_json, job_json) = tokio::try_join!(
+        let (node_json, job_output) = tokio::try_join!(
             collect("nodes"),
             collect(if capture {
                 "jobRecords"
@@ -270,12 +274,29 @@ impl Sampler {
             })
         )?;
         let nodes = crate::slurm::parse_nodes(&node_json)?;
-        let records = crate::slurm::parse_job_records(&job_json)?;
-        drop(job_json);
-        let jobs = records
-            .iter()
-            .map(crate::slurm::normalize_job)
-            .collect::<Result<Vec<_>, _>>()?;
+        let (records, jobs) = if capture {
+            let records = crate::slurm::parse_job_records(&job_output)?;
+            let jobs = records
+                .iter()
+                .map(crate::slurm::normalize_job)
+                .collect::<Result<Vec<_>, _>>()?;
+            (records, jobs)
+        } else {
+            let mut jobs = Vec::new();
+            for row in job_output.lines().filter(|line| !line.trim().is_empty()) {
+                let (state, partition) = row
+                    .trim()
+                    .split_once('|')
+                    .ok_or("invalid squeue state/partition row")?;
+                jobs.push(crate::slurmview::Job {
+                    states: vec![state.trim().to_owned()],
+                    partition: partition.trim().to_owned(),
+                    ..Default::default()
+                });
+            }
+            (Vec::new(), jobs)
+        };
+        drop(job_output);
         let partitions: BTreeSet<&str> = nodes
             .iter()
             .flat_map(|n| n.partitions.iter().map(String::as_str))

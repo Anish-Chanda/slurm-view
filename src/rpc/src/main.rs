@@ -64,11 +64,17 @@ async fn main() -> anyhow::Result<()> {
                 interval.as_secs(),
                 retention.as_secs()
             );
+            let limit_mib: u32 = std::env::var("STATS_COMMAND_MAX_MIB")
+                .unwrap_or_else(|_| "256".into())
+                .parse()
+                .map_err(|_| anyhow::anyhow!("STATS_COMMAND_MAX_MIB must be a positive integer"))?;
+            anyhow::ensure!(limit_mib > 0, "STATS_COMMAND_MAX_MIB must be positive");
             tokio::spawn(
                 Sampler {
                     slurm: slurm.clone(),
                     history: history.clone(),
                     interval,
+                    stdout_limit: u64::from(limit_mib) << 20,
                     retention,
                     policy: rpc::snapshot_policy::Policy::load()?,
                 }
