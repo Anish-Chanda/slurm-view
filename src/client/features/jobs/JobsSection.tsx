@@ -1,4 +1,4 @@
-import { selectedSnapshot } from '../../api/base.ts';
+import { useSelectedSnapshot } from '../../api/use-selected-snapshot.ts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useTable } from '@tanstack/react-table';
@@ -36,6 +36,7 @@ function JobsSection() {
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
   const { filters, page, pageSize } = useMemo(() => readDashboardSearch(search), [search]);
+  const snapshotAt = useSelectedSnapshot();
 
   const commitSearch = useCallback(
     (nextFilters: JobsFilterValues, nextPage: number, nextPageSize: number) => {
@@ -69,7 +70,7 @@ function JobsSection() {
     staleTime: 30_000,
     // Poll the queue and refresh on remount. Focus and reconnect refetches
     // remain disabled by the query defaults.
-    refetchInterval: selectedSnapshot() ? false : 30_000,
+    refetchInterval: snapshotAt ? false : 30_000,
     refetchOnMount: true,
     placeholderData: keepPreviousData,
   });

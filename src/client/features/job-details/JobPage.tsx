@@ -1,4 +1,4 @@
-import { selectedSnapshot } from '../../api/base.ts';
+import { useSelectedSnapshot } from '../../api/use-selected-snapshot.ts';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { JobDto } from '../../../shared/api/v1/jobs.ts';
@@ -62,13 +62,17 @@ function JobSkeleton() {
 
 function JobDetailsContent({ job, arrayThrottle, updatedAt }: { job: JobDto; arrayThrottle: number | null; updatedAt: string }) {
   // Calculate lifecycle values at the snapshot time; this page does not poll.
-  const historical = selectedSnapshot() !== null;
+  const historical = useSelectedSnapshot() !== null;
   const parsed = Date.parse(updatedAt);
   const snapshotMs = Number.isNaN(parsed) ? Date.now() : parsed;
   const snapshotTaken = new Date(updatedAt).toLocaleString();
   return (
     <>
-      {historical && <p>Recorded job details · {snapshotTaken}</p>}
+      {historical ? (
+        <p className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" role="status">
+          Recorded job details · {snapshotTaken}
+        </p>
+      ) : null}
       <JobHeader job={job} snapshotMs={snapshotMs} snapshotTaken={snapshotTaken} />
       {!historical && job.arrayJobId !== null && job.arrayTaskId !== null ? (
         <div className="mt-6 border-t border-gray-200 pt-6">
