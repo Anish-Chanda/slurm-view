@@ -154,3 +154,13 @@ Slurm View is available under the MIT License.
 
 An OOD app can use a shared Rust gRPC service and Redis for scheduler reads.
 See the [shared service and history setup](docs/shared-service.md).
+
+## ISU extensions documentation
+
+This fork adds a 2-D/3-D rack view, per-user settings, a shared scheduler service
+and dashboard history. Start with the [handoff overview](docs/HANDOFF.md), then:
+
+- [Feature guide](docs/features.md): Node Status, History, Settings
+- [Configuration reference](docs/configuration.md): every config key, the rack layout file, environment variables
+- [Shared service and history](docs/shared-service.md): deployment
+- [Developer guide](docs/development.md): build, test, extend

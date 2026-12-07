@@ -42,7 +42,7 @@ On separate hosts, put the service hostname and port reachable **from Passenger*
 
 ## Use and verify history
 
-The dashboard opens live in a fresh tab. With PostgreSQL enabled, the service attempts its first capture at startup. In the history controls, select a recorded time and apply it. The time picker chooses the latest recording at or before the requested instant. Jobs, job details, partition summaries and node states come from that capture. Rack placement follows the site's current layout. Live-only diagnostics such as pending analysis, array accounting and efficiency are omitted during replay. Choose **Back to live** to resume.
+The dashboard opens live in a fresh tab. With PostgreSQL enabled, the service attempts its first capture at startup. In the History panel, scrub the usage chart or use Jump to, Exact time or the high-usage list; the dashboard switches to that recording as soon as you pick it. Every control lands on the latest recording at or before the requested instant. See [features.md](features.md#history-snapshot-replay) for the controls. Jobs, job details, partition summaries and node states come from that capture. Rack placement follows the site's current layout. Live-only diagnostics such as pending analysis, array accounting and efficiency are omitted during replay. Choose **Back to live** to resume.
 
 From the app's mounted URL, open `api/v1/history` to see recorded pairs of Unix milliseconds and CPU allocation fraction. For a listed timestamp, open `api/v1/history/<milliseconds>/jobs` and compare its capture time to the selected instant. Previously recorded aggregate samples alone cannot reconstruct earlier queues or node states.
 
