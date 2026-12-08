@@ -8,6 +8,7 @@ This page covers getting and running the image. For what the service does and ho
 
 - x86_64 Linux with Apptainer 1.x (or SingularityCE) on the service host.
 - A working Slurm client on that host: `squeue` must work in your shell, as the account that will run the service.
+- Time zone data in `/usr/share/zoneinfo` (the `tzdata` package), which the bundled PostgreSQL reads from the host.
 - A merged-`/usr` host (`/bin`, `/lib64` are symlinks into `/usr`), which covers EL 8 and later, and current Debian and Ubuntu.
 
 ## Get the image

@@ -28,15 +28,24 @@ Stage: build
     config.d/default.yaml /src/config.d/default.yaml
 
 %post
-    set -eu
+    # Apptainer traces every command in %post; the loops below run thousands.
+    set -eu +x
+    step() { echo "==> $*"; }
+
     # PostgreSQL major version bundled. Changing it needs a dump and restore
     # of existing bundled databases, which the entry script refuses to open.
     PG=18
     dest=/opt/slurm-view
     pkgs="valkey postgresql$PG postgresql$PG-client"
 
-    apk add --no-cache musl-dev protobuf protobuf-dev patchelf syft $pkgs
+    step "Installing build tools and packages"
+    # icu-data-full: ICU's data file, which PostgreSQL needs for collations.
+    # tzdata stays installed after the packages are removed below, so the
+    # build check runs with time zones, as a normal host would provide.
+    apk add --no-cache musl-dev protobuf protobuf-dev patchelf scanelf syft \
+        tzdata icu-data-full $pkgs
 
+    step "Building rpc and client"
     # cargo auditable embeds the crate list in each binary, where SBOM tools
     # and scanners read it wherever the binary ends up.
     CARGO_TARGET_DIR=/tmp/cargo-auditable \
@@ -48,6 +57,7 @@ Stage: build
     install -m 0755 /build/release/rpc /build/release/client "$dest/bin/"
     echo "$PG" > "$dest/share/postgresql-major"
 
+    step "Copying Valkey and PostgreSQL"
     # Copy the packages' files under $dest/pkg with their /usr layout intact:
     # PostgreSQL finds its share and lib directories relative to its binaries.
     for pkg in $pkgs; do
@@ -61,13 +71,25 @@ Stage: build
     # point at absolute /usr paths that are the host's at run time.
     find "$dest/pkg" -type l -delete
 
+    # ICU keeps its data in a separate file under /usr/share/icu, which is
+    # the host's at run time. Ship it; ICU_DATA points ICU at it.
+    icu_dat=$(apk info -qL icu-data-full | grep -E '/icudt[0-9]+l\.dat$')
+    [ -n "$icu_dat" ] || { echo "icu-data-full has no icudt*.dat" >&2; exit 1; }
+    mkdir -p "$dest/share/icu"
+    cp "/$icu_dat" "$dest/share/icu/"
+    echo "/$icu_dat" > /tmp/shipped-data
+    export ICU_DATA="$dest/share/icu"
+
     is_elf() {
         [ -f "$1" ] && [ "$(head -c 4 "$1" | tail -c 3)" = ELF ]
     }
-    elves=$(find "$dest/pkg" -type f | while read -r f; do
-        if is_elf "$f"; then echo "$f"; fi
-    done)
+    elves=$(scanelf --recursive --nobanner --format '%F' "$dest/pkg")
+    case "$elves" in
+        *"/libexec/postgresql$PG/postgres"*) ;;
+        *) echo "scanelf did not find the postgres binary" >&2; exit 1 ;;
+    esac
 
+    step "Relocating $(echo "$elves" | wc -l) programs and libraries"
     # The host's /usr replaces the image's at run time, so ship every library
     # these programs load, and point them at the image's own musl loader.
     for f in $elves; do
@@ -88,11 +110,12 @@ Stage: build
     done
 
     # Record which Alpine packages the image ships: the ones above, plus the
-    # owner of every library copied. musl is among them, and is also the C
+    # owner of every library and data file copied. musl is among them, and is also the C
     # library statically linked into rpc and client. Their entries from apk's
     # database go into the copied tree, where SBOM tools find exact versions,
     # licenses and checksums.
     # apk-tools 3 prints just the owning package's name with -qW.
+    cat /tmp/shipped-libs /tmp/shipped-data > /tmp/shipped-files
     : > /tmp/shipped-owners
     while read -r lib; do
         owner=$(apk info -qW "$lib") && [ -n "$owner" ] || {
@@ -100,7 +123,7 @@ Stage: build
             exit 1
         }
         echo "$owner" >> /tmp/shipped-owners
-    done < /tmp/shipped-libs
+    done < /tmp/shipped-files
     shipped=" $pkgs $(sort -u /tmp/shipped-owners | tr '\n' ' ')"
     mkdir -p "$dest/pkg/lib/apk/db"
     awk -v shipped="$shipped" '
@@ -118,8 +141,11 @@ Stage: build
     grep '^P:' "$dest/pkg/lib/apk/db/installed" | cut -c3- | sort | tr '\n' ' '
     echo
 
+    step "Checking the relocated programs stand alone"
     # Remove the originals, then prove the copies stand alone.
     apk del --no-cache $pkgs >/dev/null
+    # Whether or not ICU stays installed, only the shipped copy remains.
+    rm -f "/$icu_dat"
     for f in $elves; do
         ldd "$f" 2>&1 | awk -v f="$f" -v lib="$dest/lib/" '
             /Error loading shared library/ { print f ": " $0; bad = 1 }
@@ -135,6 +161,8 @@ Stage: build
     chown pgcheck "$check"
     su -s /bin/sh pgcheck -c "
         set -eu
+        export ICU_DATA='$ICU_DATA'
+        trap \"'$pgbin/pg_ctl' -D '$check/data' stop -m immediate >/dev/null 2>&1 || :\" EXIT
         '$pgbin/initdb' -D '$check/data' -U slurmview --auth=trust \
             --encoding=UTF8 --locale=C --locale-provider=libc >/dev/null
         '$pgbin/postgres' -D '$check/data' -c listen_addresses= -k '$check' >'$check/log' 2>&1 &
@@ -151,6 +179,7 @@ Stage: build
     rm -rf "$check"
     deluser pgcheck
 
+    step "Generating the SBOM"
     # SBOM of everything under /opt/slurm-view, stored in the image. CI copies
     # it out for the release, its attestation and the vulnerability scan.
     SYFT_CHECK_FOR_APP_UPDATE=false syft scan "dir:$dest" -q \
@@ -158,7 +187,7 @@ Stage: build
         --select-catalogers +cargo-auditable-binary-cataloger \
         -o "cyclonedx-json@1.6=$dest/share/sbom.cdx.json" \
         -o "spdx-json=$dest/share/sbom.spdx.json"
-    for want in "postgresql$PG@" "postgresql$PG-client@" valkey@ musl@ pkg:cargo/tonic@ pkg:cargo/sqlx@; do
+    for want in "postgresql$PG@" "postgresql$PG-client@" valkey@ musl@ icu-data-full@ pkg:cargo/tonic@ pkg:cargo/sqlx@; do
         grep -q "$want" "$dest/share/sbom.cdx.json" || {
             echo "SBOM is missing $want" >&2
             exit 1

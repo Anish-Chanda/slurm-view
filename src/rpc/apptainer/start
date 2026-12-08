@@ -18,6 +18,10 @@ set -eu
 base=/opt/slurm-view
 pg_major=$(cat "$base/share/postgresql-major")
 pgbin="$base/pkg/usr/libexec/postgresql$pg_major"
+# PostgreSQL's collation library reads its data from the image, not from the
+# host's /usr/share/icu.
+ICU_DATA="$base/share/icu"
+export ICU_DATA
 
 # 48 hex characters: safe in URLs and SQL literals without escaping.
 gen_password() {
