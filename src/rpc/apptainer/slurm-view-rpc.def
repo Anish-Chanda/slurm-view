@@ -38,6 +38,12 @@ Stage: build
     dest=/opt/slurm-view
     pkgs="valkey postgresql$PG postgresql$PG-client"
 
+    step "Updating the base image's packages"
+    # The Rust image's preinstalled packages (musl, OpenSSL, ...) can lag
+    # Alpine's security fixes, and `apk add` does not upgrade them. musl is
+    # also linked statically into rpc and client, so upgrade before building.
+    apk upgrade --no-cache
+
     step "Installing build tools and packages"
     # icu-data-full: ICU's data file, which PostgreSQL needs for collations.
     # tzdata stays installed after the packages are removed below, so the
