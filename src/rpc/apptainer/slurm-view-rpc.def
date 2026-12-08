@@ -177,19 +177,27 @@ Stage: build
         '$pgbin/pg_ctl' -D '$check/data' stop -m fast >/dev/null
     "
     rm -rf "$check"
-    deluser pgcheck
 
     step "Generating the SBOM"
     # SBOM of everything under /opt/slurm-view, stored in the image. CI copies
     # it out for the release, its attestation and the vulnerability scan.
+    # Syft gives Alpine packages package URLs, which scanners match on, only
+    # when it knows the distribution: show it this stage's os-release for the
+    # scan, without shipping it.
+    mkdir "$dest/etc"
+    cp /etc/os-release "$dest/etc/os-release"
     SYFT_CHECK_FOR_APP_UPDATE=false syft scan "dir:$dest" -q \
         --source-name slurm-view-rpc \
         --select-catalogers +cargo-auditable-binary-cataloger \
         -o "cyclonedx-json@1.6=$dest/share/sbom.cdx.json" \
         -o "spdx-json=$dest/share/sbom.spdx.json"
-    for want in "postgresql$PG@" "postgresql$PG-client@" valkey@ musl@ icu-data-full@ pkg:cargo/tonic@ pkg:cargo/sqlx@; do
+    rm -rf "$dest/etc"
+    for want in "pkg:apk/alpine/postgresql$PG@" "pkg:apk/alpine/postgresql$PG-client@" \
+        pkg:apk/alpine/valkey@ pkg:apk/alpine/musl@ pkg:apk/alpine/icu-data-full@ \
+        pkg:cargo/tonic@ pkg:cargo/sqlx@; do
         grep -q "$want" "$dest/share/sbom.cdx.json" || {
-            echo "SBOM is missing $want" >&2
+            echo "SBOM is missing $want. Package URLs found:" >&2
+            grep -o '"purl": *"[^"]*"' "$dest/share/sbom.cdx.json" >&2 || :
             exit 1
         }
     done

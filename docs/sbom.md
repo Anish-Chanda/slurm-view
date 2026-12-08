@@ -44,7 +44,7 @@ CI scans both SBOMs with [Grype](https://github.com/anchore/grype) on every imag
 
 ```sh
 grype sbom:slurm-view-v1.2.0.cdx.json
-grype sbom:slurm-view-rpc.sif.cdx.json --distro alpine:3.24
+grype sbom:slurm-view-rpc.sif.cdx.json
 ```
 
-The image has no OS release file of its own, so `--distro` tells Grype which Alpine release its packages come from. Use the Alpine version in `src/rpc/apptainer/slurm-view-rpc.def`.
+The image has no OS release file of its own, but its SBOM records the Alpine release its packages come from, so scanners match them against Alpine's security data.
