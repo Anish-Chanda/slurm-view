@@ -136,9 +136,10 @@ jobs:
           start_and_wait
 
           client nodes
-          out=$(client jobs --repeat 2 -q)
+          # The client reports each request's cache outcome on stderr.
+          out=$(client jobs --repeat 2 -q 2>&1)
           echo "$out"
-          if ! grep -q hit <<<"$out"; then
+          if ! grep -q '^\[2/2\] cache: hit' <<<"$out"; then
             echo "::error::The bundled Valkey cache did not serve a repeated request"
             exit 1
           fi
