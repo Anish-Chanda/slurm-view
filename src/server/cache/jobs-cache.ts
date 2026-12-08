@@ -1,4 +1,4 @@
-import { fetchJobs } from '../adapters/slurm/jobs.js';
+import { JOBS_COMMAND_MAX_BUFFER_BYTES, JOBS_COMMAND_TIMEOUT_MS, fetchJobs, parseJobsStdout } from '../adapters/slurm/jobs.js';
 import type { SlurmContext } from '../adapters/slurm/context.js';
 import type { QueueJob } from '../models/queue-job.js';
 import { TtlDataCache } from './ttl-data-cache.js';
@@ -45,7 +45,8 @@ class JobsCache {
   ) {
     this.snapshots = new TtlDataCache<JobSnapshot>(
       options.ttlMs ?? JOBS_TTL_MS,
-      (signal) => this.load(signal)
+      (signal, refresh) => this.load(signal, refresh),
+      !context.shared
     );
   }
 
@@ -65,7 +66,15 @@ class JobsCache {
     this.snapshots.invalidate();
   }
 
-  private async load(signal?: AbortSignal): Promise<JobSnapshot> {
+  private async load(signal?: AbortSignal, refresh = false): Promise<JobSnapshot> {
+    if (this.context.shared) {
+      const result = await this.context.shared.read('jobs', '', {
+        signal,
+        timeoutMs: JOBS_COMMAND_TIMEOUT_MS,
+        maxBufferBytes: JOBS_COMMAND_MAX_BUFFER_BYTES,
+      }, refresh, this.context.snapshotMs);
+      return createJobSnapshot(parseJobsStdout(result.stdout), new Date(result.capturedAtMs));
+    }
     const jobs = await fetchJobs(this.context, { signal });
     return createJobSnapshot(jobs);
   }

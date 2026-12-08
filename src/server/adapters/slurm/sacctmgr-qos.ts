@@ -1,6 +1,6 @@
-// Read QOS group and max limits, factors, flags, and Relative marking for
-// pending analysis. sacctmgr emits pipe-delimited output without JSON.
-import { runCommand } from './command-runner.js';
+// sacctmgr QOS adapter for pending analysis: group/max limits, factors,
+// flags, and Relative marking. Pipe-delimited output; no JSON.
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 import { UpstreamInvalidError } from './errors.js';
 import type { QosEntry, QosStore } from '../../models/qos.js';
@@ -208,7 +208,7 @@ async function fetchQosSnapshot(
   context: SlurmContext,
   options: { signal?: AbortSignal } = {}
 ): Promise<QosSnapshot> {
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'qos');
   const { stdout } = await run(
     'sacctmgr',
     ['-n', '-P', 'show', 'qos', `format=${QOS_FORMAT}`],

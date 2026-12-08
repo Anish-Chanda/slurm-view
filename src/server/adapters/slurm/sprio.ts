@@ -1,6 +1,7 @@
-// Parse sprio's whitespace-delimited tables for priority evidence. It has no
-// JSON mode, and factor columns vary by cluster, so use the columns in its header.
-import { runCommand } from './command-runner.js';
+// sprio adapter for priority evidence. sprio has no JSON mode; parse
+// whitespace-delimited tables. Factor columns vary by cluster, so keep
+// whatever the header advertises.
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 
 const SPRIO_COMMAND_TIMEOUT_MS = 15_000;
@@ -119,7 +120,7 @@ async function fetchSprioJob(
   jobId: string,
   options: { normalized?: boolean; signal?: AbortSignal } = {}
 ): Promise<SprioJobFactors | null> {
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, options.normalized ? 'normalizedPriority' : 'priority', jobId);
   const args = options.normalized === true ? ['-n', '-j', jobId] : ['-j', jobId];
   const { stdout } = await run('sprio', args, {
     timeoutMs: SPRIO_COMMAND_TIMEOUT_MS,
@@ -134,7 +135,7 @@ async function fetchSprioWeights(
   context: SlurmContext,
   options: { signal?: AbortSignal } = {}
 ): Promise<Readonly<Record<string, number | null>>> {
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'weights');
   const { stdout } = await run('sprio', ['-w'], {
     timeoutMs: SPRIO_COMMAND_TIMEOUT_MS,
     maxBufferBytes: SPRIO_COMMAND_MAX_BUFFER_BYTES,

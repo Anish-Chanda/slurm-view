@@ -1,4 +1,4 @@
-import { fetchPartitions } from '../adapters/slurm/partitions.js';
+import { PARTITIONS_COMMAND_MAX_BUFFER_BYTES, PARTITIONS_COMMAND_TIMEOUT_MS, fetchPartitions, parsePartitionsStdout } from '../adapters/slurm/partitions.js';
 import type { SlurmContext } from '../adapters/slurm/context.js';
 import { TtlDataCache } from './ttl-data-cache.js';
 
@@ -28,7 +28,8 @@ class PartitionsCache {
   ) {
     this.snapshots = new TtlDataCache<PartitionSnapshot>(
       options.ttlMs ?? PARTITIONS_TTL_MS,
-      (signal) => this.load(signal)
+      (signal, refresh) => this.load(signal, refresh),
+      !context.shared
     );
   }
 
@@ -48,7 +49,15 @@ class PartitionsCache {
     this.snapshots.invalidate();
   }
 
-  private async load(signal?: AbortSignal): Promise<PartitionSnapshot> {
+  private async load(signal?: AbortSignal, refresh = false): Promise<PartitionSnapshot> {
+    if (this.context.shared) {
+      const result = await this.context.shared.read('partitions', '', {
+        signal,
+        timeoutMs: PARTITIONS_COMMAND_TIMEOUT_MS,
+        maxBufferBytes: PARTITIONS_COMMAND_MAX_BUFFER_BYTES,
+      }, refresh, this.context.snapshotMs);
+      return createPartitionSnapshot(parsePartitionsStdout(this.context.parser, result.stdout), new Date(result.capturedAtMs));
+    }
     const partitions = await fetchPartitions(this.context, { signal });
     return createPartitionSnapshot(partitions);
   }

@@ -1,7 +1,7 @@
 // Fetch one partition's state, time and node caps, and configured QOS.
 // Unknown fields remain null.
 import { z } from 'zod';
-import { runCommand } from './command-runner.js';
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 import { describeNotice, slurmNumericSchema, slurmNoticeSchema } from './schemas/common.js';
 import { SlurmUpstreamError, UpstreamInvalidError, summarizeZodIssues } from './errors.js';
@@ -207,7 +207,7 @@ async function fetchPartitionTable(
   context: SlurmContext,
   options: { signal?: AbortSignal } = {}
 ): Promise<PartitionDetail[]> {
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'partitions');
   const { stdout } = await run('scontrol', [`--json=${context.parser}`, 'show', 'partition'], {
     timeoutMs: PARTITION_DETAIL_COMMAND_TIMEOUT_MS,
     maxBufferBytes: PARTITION_DETAIL_COMMAND_MAX_BUFFER_BYTES,
@@ -224,7 +224,7 @@ async function fetchPartitionDetail(
   if (!PARTITION_NAME_PATTERN.test(name)) {
     throw new UpstreamInvalidError(`Invalid partition name: ${name}`);
   }
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'partition', name);
   const { stdout } = await run('scontrol', [`--json=${context.parser}`, 'show', 'partition', name], {
     timeoutMs: PARTITION_DETAIL_COMMAND_TIMEOUT_MS,
     maxBufferBytes: PARTITION_DETAIL_COMMAND_MAX_BUFFER_BYTES,

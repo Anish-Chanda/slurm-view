@@ -26,7 +26,8 @@ class SprioWeightsCache {
       async (signal) => ({
         weights: await fetchSprioWeights(this.context, { signal }),
         capturedAt: new Date(),
-      })
+      }),
+      !context.shared
     );
   }
 

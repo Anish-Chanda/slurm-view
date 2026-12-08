@@ -87,7 +87,18 @@ describe('runtime config loader', () => {
                     enabled: true,
                     title: 'Slurm View',
                     color: '#0f766e'
-                }
+                },
+                rackTheme: 'hardware'
+            },
+            features: {
+                snapshotHistory: false,
+                rackTopologyView: true,
+                snapshotUsageChart: true
+            },
+            snapshots: {
+                intervalMinutes: 15,
+                retention: { days: 7, maxStorageMiB: 1024 },
+                highUsage: { enabled: true, minCpuAllocation: 0.85, retentionDays: 30 }
             }
         });
     });
@@ -221,6 +232,41 @@ describe('runtime config loader', () => {
         ].join('\n'));
 
         expect(() => loadRuntimeConfig(tempConfigDir)).toThrow(/lowMax must be smaller/);
+    });
+
+    test('snapshots policy is configurable and validated', () => {
+        tempConfigDir = createTempConfigDir();
+        writeConfigFile(tempConfigDir, 'default.yaml', [
+            ...createBaseConfigLines(),
+            'snapshots:',
+            '  intervalMinutes: 5',
+            '  retention:',
+            '    days: 3',
+            '    maxStorageMiB: 256',
+            '  highUsage:',
+            '    minCpuAllocation: 0.9',
+            '    retentionDays: 60'
+        ].join('\n'));
+
+        expect(loadRuntimeConfig(tempConfigDir).snapshots).toEqual({
+            intervalMinutes: 5,
+            retention: { days: 3, maxStorageMiB: 256 },
+            highUsage: { enabled: true, minCpuAllocation: 0.9, retentionDays: 60 }
+        });
+    });
+
+    test('fails when high-usage snapshots expire before regular ones', () => {
+        tempConfigDir = createTempConfigDir();
+        writeConfigFile(tempConfigDir, 'default.yaml', [
+            ...createBaseConfigLines(),
+            'snapshots:',
+            '  retention:',
+            '    days: 14',
+            '  highUsage:',
+            '    retentionDays: 7'
+        ].join('\n'));
+
+        expect(() => loadRuntimeConfig(tempConfigDir)).toThrow(/highUsage\.retentionDays must be at least/);
     });
 
     test('fails when YAML is invalid', () => {

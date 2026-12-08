@@ -2,7 +2,7 @@
 import { JOB_BASE_STATES } from '../../models/job.js';
 import type { JobBaseState } from '../../models/job.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
-import { runCommand } from './command-runner.js';
+import { schedulerRunner } from './context.js';
 import { SlurmUpstreamError, UpstreamInvalidError } from './errors.js';
 
 const ARRAY_TASKS_COMMAND_TIMEOUT_MS = 20_000;
@@ -127,7 +127,7 @@ async function fetchArrayTasks(
   if (!ARRAY_JOB_ID_PATTERN.test(arrayJobId)) {
     throw new UpstreamInvalidError(`Invalid array job ID: ${arrayJobId}`);
   }
-  const run: SlurmRunFn = context.run ?? runCommand;
+  const run: SlurmRunFn = schedulerRunner(context, 'arrayTasks', arrayJobId);
   const { stdout, stderr } = await run(
     'sacct',
     [

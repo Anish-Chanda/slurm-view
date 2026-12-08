@@ -126,6 +126,10 @@ Users can override those defaults without modifying the application itself by pl
 ```
 User configuration is loaded before the bundled defaults, so values defined there take precedence.
 
+### Rack layout (optional)
+
+Slurm does not record where nodes physically sit. To enable the rack view, describe your racks under a `topology` key; see `config.d/topology.yaml.example` for the format. Racks list boxes by their lowest rack unit, and a multi-node chassis is a single Slurm hostlist entry such as `node[01-04]`. Overlapping boxes, boxes taller than the rack, and nodes placed twice are rejected at startup. Nodes Slurm reports that the layout does not list are shown as unplaced.
+
 ## Compatibility
 
 Slurm View is currently designed for Open OnDemand installations where the application can invoke the local Slurm command-line tools.
@@ -145,3 +149,20 @@ See the issue tracker to report a problem or suggest an improvement.
 ## License
 
 Slurm View is available under the MIT License.
+
+### Centralized Slurm reads
+
+An OOD app can use a shared Rust gRPC service and Redis for scheduler reads.
+See the [shared service and history setup](docs/shared-service.md).
+
+## ISU extensions documentation
+
+This fork adds a 2-D/3-D rack view, per-user settings, a shared scheduler service
+and dashboard history. Start with the [handoff overview](docs/HANDOFF.md), then:
+
+- [Feature guide](docs/features.md): Node Status, History, Settings
+- [Configuration reference](docs/configuration.md): every config key, the rack layout file, environment variables
+- [Shared service and history](docs/shared-service.md): deployment
+- [Apptainer image](docs/apptainer.md): run the RPC service, with its database and cache, from a single image
+- [SBOMs](docs/sbom.md): what each release ships, and how to verify and scan it
+- [Developer guide](docs/development.md): build, test, extend

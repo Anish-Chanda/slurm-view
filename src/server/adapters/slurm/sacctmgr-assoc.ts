@@ -1,7 +1,7 @@
-// Read association hierarchy and TRES or job-count limits for pending
-// analysis. sacctmgr emits pipe-delimited output without JSON. The Cluster
-// column is retained but not used.
-import { runCommand } from './command-runner.js';
+// sacctmgr association adapter for pending analysis: ID/ParentID hierarchy
+// plus TRES/job-count limits. Pipe-delimited output; no JSON. The Cluster
+// column is retained but unused.
+import { schedulerRunner } from './context.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
 import { UpstreamInvalidError } from './errors.js';
 import { fetchLocalClusterName } from './cluster-name.js';
@@ -110,10 +110,10 @@ async function fetchAssocSnapshot(
   context: SlurmContext,
   options: { signal?: AbortSignal } = {}
 ): Promise<AssocSnapshot> {
-  const run: SlurmRunFn = context.run ?? runCommand;
-  // Scope rows to the local cluster. If ClusterName lookup fails, do not
-  // broaden the query to every cluster.
+  // Rows are always scoped to the local cluster; a failed ClusterName
+  // lookup propagates instead of querying all clusters.
   const cluster = await fetchLocalClusterName(context, { signal: options.signal });
+  const run: SlurmRunFn = schedulerRunner(context, 'associations', cluster);
   const { stdout } = await run(
     'sacctmgr',
     ['list', 'assoc', `Cluster=${cluster}`, `format=${ASSOC_FORMAT}`, '-p'],

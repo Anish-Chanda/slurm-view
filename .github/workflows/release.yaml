@@ -123,7 +123,7 @@ jobs:
             LICENSE \
             "$RELEASE_DIR/"
 
-          cp -a config.d "$RELEASE_DIR/"
+          cp -a config.d proto "$RELEASE_DIR/"
           cp -a dist "$RELEASE_DIR/"
 
           # Release completeness checks.
@@ -134,6 +134,7 @@ jobs:
           test -f "$RELEASE_DIR/config.d/default.yaml"
           test -f "$RELEASE_DIR/dist/server/index.js"
           test -f "$RELEASE_DIR/dist/client/index.html"
+          test -f "$RELEASE_DIR/dist/client/.sbom/client.cdx.json"
 
       - name: Verify production-only installation
         shell: bash
@@ -161,6 +162,59 @@ jobs:
 
           console.log('Production runtime dependency smoke test passed.');
           NODE
+
+      - name: Set up Syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@v0.24.4
+        with:
+          syft-version: v1.57.2
+
+      - name: Generate release SBOM
+        # Scans the production install verified above: the server's runtime
+        # npm packages, plus the client bundle's own SBOM, which the Vite build
+        # writes to dist/client/.sbom and the sbom cataloger imports.
+        shell: bash
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+        run: |
+          set -euo pipefail
+
+          RELEASE_NAME="${{ steps.meta.outputs.release_name }}"
+          SMOKE_DIR="$RUNNER_TEMP/${RELEASE_NAME}"
+          VERSION="$(node -p "require('./package.json').version")"
+
+          "${{ steps.syft.outputs.cmd }}" scan "dir:${SMOKE_DIR}" \
+            --source-name slurm-view \
+            --source-version "$VERSION" \
+            --select-catalogers +sbom-cataloger \
+            -o "cyclonedx-json@1.6=release/${RELEASE_NAME}.cdx.json" \
+            -o "spdx-json=release/${RELEASE_NAME}.spdx.json"
+
+          # Server runtime, client bundle, and no test tooling.
+          for want in pkg:npm/express@ pkg:npm/%40grpc/grpc-js@ pkg:npm/react@ pkg:npm/d3@; do
+            grep -q "$want" "release/${RELEASE_NAME}.cdx.json" || {
+              echo "::error::Release SBOM is missing $want"
+              exit 1
+            }
+          done
+          if grep -q 'pkg:npm/jest@' "release/${RELEASE_NAME}.cdx.json"; then
+            echo "::error::Release SBOM lists jest, which does not ship"
+            exit 1
+          fi
+
+      - name: Set up Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@v7.4.3
+        with:
+          grype-version: v0.122.1
+
+      - name: Scan release SBOM for vulnerabilities
+        # Fail only on high or critical findings that already have a fix.
+        run: |
+          "${{ steps.grype.outputs.cmd }}" \
+            "sbom:release/${{ steps.meta.outputs.release_name }}.cdx.json" \
+            --only-fixed \
+            --fail-on high
 
       - name: Create release archive
         shell: bash
@@ -201,8 +255,20 @@ jobs:
           path: |
             release/${{ steps.meta.outputs.release_name }}.tar.gz
             release/${{ steps.meta.outputs.release_name }}.tar.gz.sha256
+            release/${{ steps.meta.outputs.release_name }}.cdx.json
+            release/${{ steps.meta.outputs.release_name }}.spdx.json
           if-no-files-found: error
           retention-days: 7
+
+  apptainer:
+    name: Apptainer image
+
+    needs:
+      - package
+
+    uses: ./.github/workflows/apptainer.yml
+    with:
+      version: ${{ needs.package.outputs.tag }}
 
   publish:
     name: Publish GitHub Release
@@ -211,12 +277,16 @@ jobs:
 
     needs:
       - package
+      - apptainer
 
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     permissions:
       contents: write
+      packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout repository
@@ -229,6 +299,60 @@ jobs:
         with:
           name: ${{ needs.package.outputs.release_name }}-assets
           path: release-assets
+
+      - name: Download Apptainer image
+        uses: actions/download-artifact@v8
+        with:
+          name: slurm-view-rpc-sif
+          path: release-assets
+
+      - name: Verify Apptainer image checksum
+        working-directory: release-assets
+        run: sha256sum --check slurm-view-rpc.sif.sha256
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            release-assets/${{ needs.package.outputs.release_name }}.tar.gz
+            release-assets/slurm-view-rpc.sif
+
+      - name: Attest release SBOM
+        uses: actions/attest-sbom@v4.1.0
+        with:
+          subject-path: release-assets/${{ needs.package.outputs.release_name }}.tar.gz
+          sbom-path: release-assets/${{ needs.package.outputs.release_name }}.cdx.json
+
+      - name: Attest Apptainer image SBOM
+        uses: actions/attest-sbom@v4.1.0
+        with:
+          subject-path: release-assets/slurm-view-rpc.sif
+          sbom-path: release-assets/slurm-view-rpc.sif.cdx.json
+
+      - name: Set up Apptainer
+        uses: eWaterCycle/setup-apptainer@v3
+        with:
+          apptainer-version: 1.6.0
+
+      - name: Push Apptainer image to GitHub Container Registry
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          TAG="${{ needs.package.outputs.tag }}"
+          PRERELEASE="${{ needs.package.outputs.prerelease }}"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          IMAGE="oras://ghcr.io/${OWNER}/slurm-view-rpc"
+
+          printf '%s' "$REGISTRY_TOKEN" |
+            apptainer registry login --username "$GITHUB_ACTOR" --password-stdin oras://ghcr.io
+
+          apptainer push release-assets/slurm-view-rpc.sif "${IMAGE}:${TAG}"
+          if [[ "$PRERELEASE" != "true" ]]; then
+            apptainer push release-assets/slurm-view-rpc.sif "${IMAGE}:latest"
+          fi
 
       - name: Render release description
         shell: bash
@@ -258,6 +382,13 @@ jobs:
             "$TAG"
             "release-assets/${RELEASE_NAME}.tar.gz"
             "release-assets/${RELEASE_NAME}.tar.gz.sha256"
+            "release-assets/${RELEASE_NAME}.cdx.json"
+            "release-assets/${RELEASE_NAME}.spdx.json"
+            release-assets/slurm-view-rpc.sif
+            release-assets/slurm-view-rpc.sif.sha256
+            release-assets/slurm-view-rpc.sif.cdx.json
+            release-assets/slurm-view-rpc.sif.spdx.json
+            src/rpc/apptainer/slurm-view-rpc
             --verify-tag
             --title "Slurm View ${TAG}"
             --generate-notes

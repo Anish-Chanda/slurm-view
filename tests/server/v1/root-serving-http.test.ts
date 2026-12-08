@@ -17,9 +17,13 @@ const MARKER_INDEX = [
   '</body></html>',
   '',
 ].join('\n');
+// The build writes the client SBOM here for release tooling, not for browsers.
+const CLIENT_SBOM = path.join(CLIENT_DIR, '.sbom', 'client.cdx.json');
+const FIXTURE_SBOM_BODY = '{"bomFormat":"CycloneDX","components":[]}\n';
 
 let createdIndex = false;
 let createdAsset = false;
+let createdSbom = false;
 
 beforeAll(() => {
   if (!fs.existsSync(CLIENT_INDEX)) {
@@ -32,9 +36,17 @@ beforeAll(() => {
     fs.writeFileSync(FIXTURE_ASSET, FIXTURE_ASSET_BODY);
     createdAsset = true;
   }
+  if (!fs.existsSync(CLIENT_SBOM)) {
+    fs.mkdirSync(path.dirname(CLIENT_SBOM), { recursive: true });
+    fs.writeFileSync(CLIENT_SBOM, FIXTURE_SBOM_BODY);
+    createdSbom = true;
+  }
 });
 
 afterAll(() => {
+  if (createdSbom && fs.existsSync(CLIENT_SBOM)) {
+    fs.rmSync(CLIENT_SBOM);
+  }
   if (createdAsset && fs.existsSync(FIXTURE_ASSET)) {
     fs.rmSync(FIXTURE_ASSET);
   }
@@ -89,6 +101,18 @@ describe('React application served from the application root', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/javascript/);
     expect(res.text).toBe(FIXTURE_ASSET_BODY);
+  });
+
+  test('files under dot directories in the client build are not served', async () => {
+    expect(fs.existsSync(CLIENT_SBOM)).toBe(true);
+    const sbom = fs.readFileSync(CLIENT_SBOM, 'utf8');
+
+    const app = createApp();
+    const res = await request(app).get('/.sbom/client.cdx.json');
+
+    expect(res.status).toBe(404);
+    expect(res.text).not.toContain('CycloneDX');
+    expect(res.text).not.toBe(sbom);
   });
 
   test('file-like segments still fall through instead of serving HTML', async () => {

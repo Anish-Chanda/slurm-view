@@ -193,7 +193,7 @@ describe('formatted squeue command', () => {
     expect(run).toHaveBeenCalledWith(
       'squeue',
       ['--noheader', '--array', '--states=R,PD,CD', `--Format=${SQUEUE_FORMAT}`],
-      expect.objectContaining({ timeoutMs: 20_000, maxBufferBytes: 32 * 1024 * 1024,
+      expect.objectContaining({ timeoutMs: 20_000, maxBufferBytes: 64 * 1024 * 1024,
         env: { SLURM_TIME_FORMAT: '%s' } })
     );
     expect(SQUEUE_FORMAT.split(',')).toHaveLength(JOB_FIELDS.length);

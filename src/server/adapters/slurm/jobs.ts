@@ -7,7 +7,7 @@ import { UpstreamInvalidError } from './errors.js';
 import { parseTresString } from './tres.js';
 
 const JOBS_COMMAND_TIMEOUT_MS = 20_000;
-const JOBS_COMMAND_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
+const JOBS_COMMAND_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const FIELD_SEPARATOR = '\x1f';
 const RECORD_SEPARATOR = '\x1e';
 const RECORD_TERMINATOR = `${RECORD_SEPARATOR}\n`;

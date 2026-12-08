@@ -1,3 +1,4 @@
+import { useSelectedSnapshot } from '../../api/use-selected-snapshot.ts';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { JobDto } from '../../../shared/api/v1/jobs.ts';
@@ -61,23 +62,29 @@ function JobSkeleton() {
 
 function JobDetailsContent({ job, arrayThrottle, updatedAt }: { job: JobDto; arrayThrottle: number | null; updatedAt: string }) {
   // Calculate lifecycle values at the snapshot time; this page does not poll.
+  const historical = useSelectedSnapshot() !== null;
   const parsed = Date.parse(updatedAt);
   const snapshotMs = Number.isNaN(parsed) ? Date.now() : parsed;
   const snapshotTaken = new Date(updatedAt).toLocaleString();
   return (
     <>
+      {historical ? (
+        <p className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" role="status">
+          Recorded job details · {snapshotTaken}
+        </p>
+      ) : null}
       <JobHeader job={job} snapshotMs={snapshotMs} snapshotTaken={snapshotTaken} />
-      {job.arrayJobId !== null && job.arrayTaskId !== null ? (
+      {!historical && job.arrayJobId !== null && job.arrayTaskId !== null ? (
         <div className="mt-6 border-t border-gray-200 pt-6">
           <ArrayExplorer key={job.id} job={job} arrayThrottle={arrayThrottle} />
         </div>
       ) : null}
-      {job.state === 'PENDING' ? <PendingAnalysis job={job} /> : null}
+      {!historical && job.state === 'PENDING' ? <PendingAnalysis job={job} /> : null}
       <StateLead job={job} />
       <div className="mt-8 grid grid-cols-12 gap-x-10 gap-y-10">
         <div className="col-span-12 space-y-10 xl:col-span-7">
           <Resources job={job} />
-          {job.state === 'COMPLETED' ? <ResourceUsage jobId={job.id} /> : null}
+          {!historical && job.state === 'COMPLETED' ? <ResourceUsage jobId={job.id} /> : null}
         </div>
         <div className="col-span-12 xl:col-span-5">
           <TimingScheduling job={job} snapshotMs={snapshotMs} />

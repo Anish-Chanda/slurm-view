@@ -1,6 +1,6 @@
 import { TTLCache } from '@isaacs/ttlcache';
 
-type TtlDataLoader<T> = (signal?: AbortSignal) => Promise<T>;
+type TtlDataLoader<T> = (signal?: AbortSignal, refresh?: boolean) => Promise<T>;
 
 const CACHE_KEY = 'value';
 
@@ -10,7 +10,8 @@ class TtlDataCache<T> {
 
   constructor(
     ttlMs: number,
-    private readonly loader: TtlDataLoader<T>
+    private readonly loader: TtlDataLoader<T>,
+    private readonly storeLocally = true
   ) {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
       throw new TypeError('ttlMs must be a positive finite number');
@@ -35,20 +36,20 @@ class TtlDataCache<T> {
   }
 
   refresh(options: { signal?: AbortSignal } = {}): Promise<T> {
-    return this.startFlight(options.signal);
+    return this.startFlight(options.signal, true);
   }
 
   invalidate(): void {
     this.cache.delete(CACHE_KEY);
   }
 
-  private startFlight(signal?: AbortSignal): Promise<T> {
+  private startFlight(signal?: AbortSignal, refresh = false): Promise<T> {
     if (this.inFlight !== undefined) {
       return this.inFlight;
     }
-    const flight = this.loader(signal).then(
+    const flight = this.loader(signal, refresh).then(
       (snapshot) => {
-        this.cache.set(CACHE_KEY, snapshot);
+        if (this.storeLocally) this.cache.set(CACHE_KEY, snapshot);
         this.inFlight = undefined;
         return snapshot;
       },

@@ -1,0 +1,205 @@
+#!/bin/sh
+# Entry point inside the image, for both `apptainer run` and instances.
+#
+# Starts the bundled PostgreSQL unless DATABASE_URL is set, and the bundled
+# Valkey unless REDIS_URL is set, then runs the RPC service until it exits or
+# the instance is stopped. Both bundled services listen only on Unix sockets
+# in a private directory and require a password generated at every start,
+# which only the RPC process receives (in DATABASE_URL and REDIS_URL).
+# Runs under the host's /bin/sh, which the launcher binds in with /usr.
+#
+#   SLURMVIEW_DATA_DIR          bundled database location
+#                               (default ${XDG_DATA_HOME:-~/.local/share}/slurm-view)
+#   SLURMVIEW_BUNDLED_DB=0      no bundled database: history off unless DATABASE_URL
+#   SLURMVIEW_BUNDLED_CACHE=0   no bundled cache: no cache unless REDIS_URL
+#   SLURMVIEW_CACHE_MAXMEMORY   bundled cache size (default 512mb)
+set -eu
+
+base=/opt/slurm-view
+pg_major=$(cat "$base/share/postgresql-major")
+pgbin="$base/pkg/usr/libexec/postgresql$pg_major"
+# PostgreSQL's collation library reads its data from the image, not from the
+# host's /usr/share/icu.
+ICU_DATA="$base/share/icu"
+export ICU_DATA
+
+# 48 hex characters: safe in URLs and SQL literals without escaping.
+gen_password() {
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+say() {
+    echo "slurm-view-rpc: $*" >&2
+}
+
+if [ -n "${SLURMVIEW_SLURM_BIN:-}" ]; then
+    PATH="$SLURMVIEW_SLURM_BIN:$PATH"
+    export PATH
+fi
+
+if ! command -v scontrol >/dev/null 2>&1; then
+    say "Slurm commands are not visible in the container."
+    say "Start it with the slurm-view-rpc launcher, or bind the host's Slurm installation and set SLURMVIEW_SLURM_BIN."
+    exit 1
+fi
+
+run_dir=
+pg_pid=
+valkey_pid=
+rpc_pid=
+stopping=0
+
+cleanup() {
+    if [ -n "$valkey_pid" ]; then
+        kill -TERM "$valkey_pid" 2>/dev/null || :
+        wait "$valkey_pid" 2>/dev/null || :
+    fi
+    if [ -n "$pg_pid" ]; then
+        # SIGINT is PostgreSQL's fast shutdown: clean, without waiting for clients.
+        kill -INT "$pg_pid" 2>/dev/null || :
+        wait "$pg_pid" 2>/dev/null || :
+    fi
+    if [ -n "$run_dir" ]; then
+        rm -rf "$run_dir"
+    fi
+}
+
+fail() {
+    say "$*"
+    cleanup
+    exit 1
+}
+
+on_signal() {
+    stopping=1
+    if [ -n "$rpc_pid" ]; then
+        kill -TERM "$rpc_pid" 2>/dev/null || :
+    fi
+}
+trap on_signal TERM INT HUP
+
+bundled_db=0
+bundled_cache=0
+if [ -z "${DATABASE_URL:-}" ] && [ "${SLURMVIEW_BUNDLED_DB:-1}" = 1 ]; then
+    bundled_db=1
+fi
+if [ -z "${REDIS_URL:-}" ] && [ "${SLURMVIEW_BUNDLED_CACHE:-1}" = 1 ]; then
+    bundled_cache=1
+fi
+
+if [ "$bundled_db" = 1 ] || [ "$bundled_cache" = 1 ]; then
+    # mktemp -d creates the directory 0700, so only this account can reach
+    # the sockets; the passwords guard them too. Cached responses go to every
+    # client, so nobody else may write to them.
+    umask 077
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/slurm-view-rpc.XXXXXX")
+fi
+
+if [ "$bundled_db" = 1 ]; then
+    data_root=${SLURMVIEW_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/slurm-view}
+    pgdata="$data_root/postgresql"
+    mkdir -p "$data_root"
+
+    if [ ! -s "$pgdata/PG_VERSION" ]; then
+        say "creating the PostgreSQL $pg_major database in $pgdata"
+        gen_password > "$run_dir/initdb-password"
+        "$pgbin/initdb" -D "$pgdata" -U slurmview --pwfile="$run_dir/initdb-password" \
+            --auth-local=scram-sha-256 --auth-host=scram-sha-256 \
+            --encoding=UTF8 --locale=C --locale-provider=libc >/dev/null ||
+            fail "initdb failed for $pgdata"
+        rm -f "$run_dir/initdb-password"
+    elif [ "$(cat "$pgdata/PG_VERSION")" != "$pg_major" ]; then
+        fail "$pgdata holds a PostgreSQL $(cat "$pgdata/PG_VERSION") database, but this image runs PostgreSQL $pg_major. Dump it with the image that created it and restore it into a new data directory, or set DATABASE_URL."
+    fi
+
+    # Socket connections only, always with a password. Rewritten at every
+    # start so the data directory cannot drift to weaker settings.
+    printf 'local all all scram-sha-256\n' > "$pgdata/pg_hba.conf"
+
+    # A new password at every start, set in single-user mode before the server
+    # accepts connections. It goes in on stdin: never on a command line or disk.
+    db_password=$(gen_password)
+    printf "ALTER ROLE slurmview PASSWORD '%s';\n" "$db_password" |
+        "$pgbin/postgres" --single -D "$pgdata" postgres >/dev/null ||
+        fail "could not set the bundled PostgreSQL password"
+
+    "$pgbin/postgres" -D "$pgdata" \
+        -c listen_addresses= \
+        -c unix_socket_directories="$run_dir" \
+        -c unix_socket_permissions=0700 &
+    pg_pid=$!
+
+    tries=0
+    until "$pgbin/pg_isready" -q -h "$run_dir" -U slurmview; do
+        if ! kill -0 "$pg_pid" 2>/dev/null; then
+            pg_pid=
+            fail "bundled PostgreSQL exited during startup; see its log above"
+        fi
+        tries=$((tries + 1))
+        [ "$tries" -lt 300 ] || fail "bundled PostgreSQL did not become ready within 60s"
+        sleep 0.2
+    done
+
+    exists=$(PGPASSWORD=$db_password "$pgbin/psql" -h "$run_dir" -U slurmview -d postgres -tAc \
+        "SELECT 1 FROM pg_database WHERE datname = 'slurmview'") ||
+        fail "could not query the bundled PostgreSQL"
+    if [ "$exists" != 1 ]; then
+        PGPASSWORD=$db_password "$pgbin/createdb" -h "$run_dir" -U slurmview slurmview ||
+            fail "could not create the slurmview database"
+    fi
+
+    DATABASE_URL="postgres://slurmview:$db_password@localhost/slurmview?host=$run_dir"
+    export DATABASE_URL
+fi
+
+if [ "$bundled_cache" = 1 ]; then
+    socket="$run_dir/valkey.sock"
+    cache_password=$(gen_password)
+    # In a 0600 config file rather than on the command line, where ps shows it.
+    printf 'requirepass %s\n' "$cache_password" > "$run_dir/valkey.conf"
+    "$base/pkg/usr/bin/valkey-server" "$run_dir/valkey.conf" \
+        --port 0 \
+        --unixsocket "$socket" \
+        --unixsocketperm 700 \
+        --save '' \
+        --appendonly no \
+        --dir "$run_dir" \
+        --maxmemory "${SLURMVIEW_CACHE_MAXMEMORY:-512mb}" \
+        --maxmemory-policy allkeys-lru \
+        --logfile '' &
+    valkey_pid=$!
+
+    tries=0
+    while [ ! -S "$socket" ]; do
+        if ! kill -0 "$valkey_pid" 2>/dev/null; then
+            valkey_pid=
+            fail "bundled Valkey exited during startup; see its log above"
+        fi
+        tries=$((tries + 1))
+        [ "$tries" -lt 100 ] || fail "bundled Valkey did not start within 10s"
+        sleep 0.1
+    done
+    REDIS_URL="redis+unix://$socket?pass=$cache_password"
+    export REDIS_URL
+fi
+
+if [ "$stopping" = 1 ]; then
+    cleanup
+    exit 0
+fi
+
+"$base/bin/rpc" &
+rpc_pid=$!
+
+status=0
+wait "$rpc_pid" || status=$?
+# A trapped signal interrupts wait before rpc has exited.
+while kill -0 "$rpc_pid" 2>/dev/null; do
+    wait "$rpc_pid" || status=$?
+done
+
+cleanup
+if [ "$stopping" = 1 ]; then
+    exit 0
+fi
+exit "$status"

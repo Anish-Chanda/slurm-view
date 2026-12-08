@@ -15,3 +15,31 @@ ui:
     enabled: true
     title: Slurm View
     color: "#e7000b"
+features:
+  # Show recorded dashboard history when the RPC service has PostgreSQL configured.
+  snapshotHistory: true
+  # Node Status's rack/3D topology section (2D rack layout, 3D view, node
+  # detail panel incl. GPU row). Unlike snapshotHistory above, this is
+  # user-toggleable from the Settings page (PATCH /api/v1/ui-settings) —
+  # this value is just the default for a viewer with no override saved.
+  rackTopologyView: true
+  # Usage bar chart above the snapshot slider (one bar per snapshot, height
+  # = cluster CPU allocation). Only shown when snapshotHistory is on.
+  # User-toggleable from the Settings page; this is the default.
+  snapshotUsageChart: true
+# Recording policy for the shared service.
+snapshots:
+  # How often a snapshot is taken; the history slider steps by this much.
+  intervalMinutes: 15
+  retention:
+    # How long regular snapshots are kept.
+    days: 7
+    # Size cap for the store; the oldest regular snapshots go first.
+    maxStorageMiB: 1024
+  # Snapshots taken while the cluster is busy are also kept as
+  # "high-usage" snapshots, for longer than regular ones.
+  highUsage:
+    enabled: true
+    # Cluster CPU allocation fraction (0-1) that counts as high usage.
+    minCpuAllocation: 0.85
+    retentionDays: 30

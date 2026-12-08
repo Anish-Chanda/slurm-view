@@ -18,6 +18,26 @@ describe('GET /api/v1/ui-settings', () => {
       title: expect.any(String),
       color: expect.any(String),
     });
+    expect(['hardware', 'flat', 'light']).toContain(res.body.rackTheme);
+    expect(res.body.topology).toEqual({
+      maxRacksPerRow: expect.any(Number),
+      rackOrder: expect.any(Array),
+    });
+    expect(res.body.features).toEqual({
+      snapshotHistory: expect.any(Boolean),
+      rackTopologyView: expect.any(Boolean),
+      snapshotUsageChart: expect.any(Boolean),
+    });
+    expect(res.body.snapshots).toEqual({
+      intervalMinutes: expect.any(Number),
+      retentionDays: expect.any(Number),
+      maxStorageMiB: expect.any(Number),
+      highUsage: {
+        enabled: expect.any(Boolean),
+        minCpuAllocation: expect.any(Number),
+        retentionDays: expect.any(Number),
+      },
+    });
     // The response omits thresholds, file paths, and config merge details.
     expect(JSON.stringify(res.body)).not.toContain('threshold');
     expect(JSON.stringify(res.body)).not.toContain('config.d');
