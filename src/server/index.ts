@@ -55,15 +55,24 @@ async function startServer(): Promise<ServerRuntime> {
 
   // Startup exits non-zero below on permanent Slurm incompatibility.
   // Later transient controller failures surface as 503s, never exits.
+  // An unreachable shared service falls back to direct mode rather than taking
+  // the app down; only a direct-mode failure is fatal.
   const address = process.env.SLURMVIEW_RPC_TARGET;
-  const shared = address ? new SharedScheduler(address) : undefined;
-  const parser = await initializeSlurm(shared).catch((error: unknown): SupportedDataParser => {
+  let rpc = address ? new SharedScheduler(address) : undefined;
+  const parser = await initializeSlurm(rpc).catch((error: unknown): Promise<SupportedDataParser> => {
+    if (!rpc) throw error;
+    console.warn(`[Slurm] RPC ${address}: ${getErrorMessage(error)}; falling back to direct mode`);
+    rpc.close();
+    rpc = undefined;
+    return initializeSlurm();
+  }).catch((error: unknown): SupportedDataParser => {
     const detail = error instanceof SlurmCompatibilityError
       ? error.message
       : getErrorMessage(error);
-    console.error(`[Slurm] ${address ? `RPC ${address}: ` : ''}${detail}`);
+    console.error(`[Slurm] ${detail}`);
     process.exit(1);
   });
+  const shared = rpc;
 
   const context = { parser, shared };
   const arrayTasksCache = new ArrayTasksCache(context);

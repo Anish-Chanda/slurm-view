@@ -201,7 +201,7 @@ Set these in Passenger's environment, or in an `app.env` file next to `app.js`
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SLURMVIEW_RPC_TARGET` | unset | `host:port` of the shared service. **Unset or empty = direct mode** (the app runs Slurm commands itself, as each user). Set = shared mode (no local poller; all reads go through the service). |
+| `SLURMVIEW_RPC_TARGET` | unset | `host:port` of the shared service. **Unset or empty = direct mode** (the app runs Slurm commands itself, as each user). Set = shared mode (no local poller; all reads go through the service). If the service is unreachable at startup, the app logs a warning and falls back to direct mode instead of failing to start. |
 | `SLURMVIEW_HTTP_PORT` | `3000` | HTTP port when run outside Passenger. |
 | `PASSENGER_BASE_URI` | set by Passenger | URL prefix the app is mounted under. |
 
