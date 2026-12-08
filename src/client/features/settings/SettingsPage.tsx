@@ -231,7 +231,8 @@ function SettingsPage() {
     try {
       const response = await updateUiSettings({
         rackTheme: draft.rackTheme,
-        topology: { maxRacksPerRow: rowWidth, rackOrder: orderedRackIds },
+        // Rack preferences only mean something once the site has a layout.
+        ...(racks.length > 0 ? { topology: { maxRacksPerRow: rowWidth, rackOrder: orderedRackIds } } : {}),
         features: { rackTopologyView: draft.rackTopologyView, snapshotUsageChart: draft.snapshotUsageChart },
       });
       queryClient.setQueryData(uiSettingsKeys.detail, response);

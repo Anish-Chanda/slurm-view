@@ -6,7 +6,8 @@ const {
     loadRuntimeConfig,
     writeUserConfigOverride,
     getUserOverrideFilePath,
-    resetRuntimeConfigForTests
+    resetRuntimeConfigForTests,
+    ConfigWriteError
 } = require('../../../src/server/config/runtime-config');
 
 function createTempConfigDir() {
@@ -135,5 +136,28 @@ describe('writeUserConfigOverride', () => {
 
         expect(result.topology.maxRacksPerRow).toBe(7);
         expect(fs.existsSync(getUserOverrideFilePath(userConfigDir))).toBe(true);
+    });
+
+    test('saves rack preferences on a site with no rack layout configured', () => {
+        const siteWithoutTopology = BASE_CONFIG_LINES.slice(0, BASE_CONFIG_LINES.indexOf('topology:'));
+        writeConfigFile(systemConfigDir, 'default.yaml', siteWithoutTopology.join('\n'));
+        const options = { systemConfigDir, userConfigDir };
+
+        const result = writeUserConfigOverride({ topology: { maxRacksPerRow: 6, rackOrder: ['A01'] } }, options);
+
+        expect(result.topology.maxRacksPerRow).toBe(6);
+        expect(result.topology.pods).toEqual([]);
+        // The saved file must also survive the next startup.
+        expect(loadRuntimeConfig(options).topology.rackOrder).toEqual(['A01']);
+    });
+
+    test('reports a merged-config failure as a ConfigWriteError naming the bad key', () => {
+        const options = { systemConfigDir, userConfigDir };
+        writeConfigFile(userConfigDir, 'ui-overrides.yaml', 'ui:\n  navbar:\n    color: not-a-color\n');
+
+        expect(() => writeUserConfigOverride({ ui: { rackTheme: 'flat' } }, options))
+            .toThrow(ConfigWriteError);
+        expect(() => writeUserConfigOverride({ ui: { rackTheme: 'flat' } }, options))
+            .toThrow(/Settings were not saved: .*color/);
     });
 });

@@ -155,7 +155,9 @@ const topologySchema = z.object({
     load: topologyLoadSchema.default({ gradientSteps: DEFAULT_LOAD_GRADIENT_STEPS }),
     floor: floorSchema.default({ tileMeters: DEFAULT_FLOOR_TILE_METERS }),
     rackDefaults: rackDefaultsSchema.default({ dimensions: DEFAULT_RACK_DIMENSIONS, facing: DEFAULT_RACK_FACING }),
-    pods: topologyPodsSchema,
+    // Optional so a viewer's saved rack preferences (rackOrder,
+    // maxRacksPerRow) stay valid on a site with no rack layout configured.
+    pods: topologyPodsSchema.default([]),
     fixtures: z.array(topologyFixtureSchema).default([])
 }).strict();
 
@@ -476,6 +478,14 @@ function deepMergeOverride(base: Record<string, unknown>, override: Record<strin
     return output;
 }
 
+// The merged config rejected a user write; the message says which key and why.
+class ConfigWriteError extends Error {
+    constructor(detail: string) {
+        super(`Settings were not saved: ${detail}`);
+        this.name = 'ConfigWriteError';
+    }
+}
+
 // Validates `update` against the user-writable subset, merges it into the
 // viewer's own ui-overrides.yaml (creating it on first use), and reloads +
 // re-validates the full merged config (site + every user file) so a bad
@@ -505,8 +515,12 @@ function writeUserConfigOverride(update: unknown, options: LoadOptions = undefin
         } else {
             fs.writeFileSync(filePath, backupContent, 'utf8');
         }
-        loadRuntimeConfig(options);
-        throw error;
+        try {
+            loadRuntimeConfig(options);
+        } catch {
+            // The restored files were already invalid; report the write's error.
+        }
+        throw new ConfigWriteError(error instanceof Error ? error.message : String(error));
     }
 }
 
@@ -719,6 +733,7 @@ function resetRuntimeConfigForTests(): void {
 }
 
 export {
+    ConfigWriteError,
     DEFAULT_FLOOR_TILE_METERS,
     DEFAULT_RACK_DIMENSIONS,
     DEFAULT_RACK_FACING,

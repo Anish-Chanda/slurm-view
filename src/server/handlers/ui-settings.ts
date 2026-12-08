@@ -4,7 +4,7 @@ import { HttpError } from '../middleware/error-handler.js';
 import { ProblemCode } from '../../shared/api/v1/common.js';
 import type { UiSettingsResponse, UiSettingsUpdateRequest } from '../../shared/api/v1/ui-settings.js';
 import { toHttpError } from './errors.js';
-import { DEFAULT_MAX_RACKS_PER_ROW, getRuntimeConfig, writeUserConfigOverride } from '../config/runtime-config.js';
+import { ConfigWriteError, DEFAULT_MAX_RACKS_PER_ROW, getRuntimeConfig, writeUserConfigOverride } from '../config/runtime-config.js';
 
 const uiSettingsQuerySchema = z.strictObject({});
 
@@ -128,6 +128,9 @@ function createUiSettingsUpdateHandler() {
           .map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`)
           .join('; ');
         throw new HttpError(ProblemCode.BadRequest, `Invalid configuration: ${detail}`);
+      }
+      if (error instanceof ConfigWriteError) {
+        throw new HttpError(ProblemCode.BadRequest, error.message);
       }
       throw toHttpError(error);
     }
