@@ -1,0 +1,231 @@
+# SlurmView RPC service as a single Apptainer image.
+#
+# Build from the repository root (paths in %files are relative to it):
+#
+#   apptainer build --build-arg VERSION=dev slurm-view-rpc.sif src/rpc/apptainer/slurm-view-rpc.def
+#
+# The image carries only self-contained programs under /opt/slurm-view: the
+# static rpc and client binaries, plus Valkey and PostgreSQL with their own
+# musl loader and libraries. It has no userland of its own. At run time the
+# host's /usr, Slurm installation, configuration and munge socket are bound
+# in, so squeue, scontrol, sacctmgr and seff run exactly as they do on the
+# host. Start it with the slurm-view-rpc launcher, which works out those binds.
+#
+# Valkey and PostgreSQL start inside the image unless REDIS_URL or
+# DATABASE_URL point at external services.
+
+Bootstrap: docker
+From: docker.io/library/rust:1.98-alpine3.24
+Stage: build
+
+%files
+    src/rpc/Cargo.toml /src/src/rpc/Cargo.toml
+    src/rpc/Cargo.lock /src/src/rpc/Cargo.lock
+    src/rpc/build.rs /src/src/rpc/build.rs
+    src/rpc/src /src/src/rpc/src
+    src/rpc/migrations /src/src/rpc/migrations
+    proto/slurmview.proto /src/proto/slurmview.proto
+    config.d/default.yaml /src/config.d/default.yaml
+
+%post
+    set -eu
+    # PostgreSQL major version bundled. Changing it needs a dump and restore
+    # of existing bundled databases, which the entry script refuses to open.
+    PG=18
+    dest=/opt/slurm-view
+    pkgs="valkey postgresql$PG postgresql$PG-client"
+
+    apk add --no-cache musl-dev protobuf protobuf-dev patchelf syft $pkgs
+
+    # cargo auditable embeds the crate list in each binary, where SBOM tools
+    # and scanners read it wherever the binary ends up.
+    CARGO_TARGET_DIR=/tmp/cargo-auditable \
+        cargo install --locked --version 0.7.8 cargo-auditable
+    cd /src/src/rpc
+    CARGO_TARGET_DIR=/build cargo auditable build --release --locked --bins
+
+    mkdir -p "$dest/bin" "$dest/lib" "$dest/share" "$dest/pkg"
+    install -m 0755 /build/release/rpc /build/release/client "$dest/bin/"
+    echo "$PG" > "$dest/share/postgresql-major"
+
+    # Copy the packages' files under $dest/pkg with their /usr layout intact:
+    # PostgreSQL finds its share and lib directories relative to its binaries.
+    for pkg in $pkgs; do
+        apk info -qL "$pkg" | while read -r path; do
+            [ -n "$path" ] || continue
+            mkdir -p "$dest/pkg/$(dirname "$path")"
+            cp -a "/$path" "$dest/pkg/$path"
+        done
+    done
+    # Apptainer dereferences symlinks when copying between stages, and these
+    # point at absolute /usr paths that are the host's at run time.
+    find "$dest/pkg" -type l -delete
+
+    is_elf() {
+        [ -f "$1" ] && [ "$(head -c 4 "$1" | tail -c 3)" = ELF ]
+    }
+    elves=$(find "$dest/pkg" -type f | while read -r f; do
+        if is_elf "$f"; then echo "$f"; fi
+    done)
+
+    # The host's /usr replaces the image's at run time, so ship every library
+    # these programs load, and point them at the image's own musl loader.
+    for f in $elves; do
+        ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }'
+    done | sort -u > /tmp/shipped-libs
+    echo /lib/ld-musl-x86_64.so.1 >> /tmp/shipped-libs
+    while read -r lib; do
+        cp -L "$lib" "$dest/lib/"
+    done < /tmp/shipped-libs
+    loader="$dest/lib/ld-musl-x86_64.so.1"
+    for f in $elves "$dest"/lib/*; do
+        [ "$f" != "$loader" ] || continue
+        is_elf "$f" || continue
+        if patchelf --print-interpreter "$f" >/dev/null 2>&1; then
+            patchelf --set-interpreter "$loader" "$f"
+        fi
+        patchelf --set-rpath "$dest/lib" "$f"
+    done
+
+    # Record which Alpine packages the image ships: the ones above, plus the
+    # owner of every library copied. musl is among them, and is also the C
+    # library statically linked into rpc and client. Their entries from apk's
+    # database go into the copied tree, where SBOM tools find exact versions,
+    # licenses and checksums.
+    # apk-tools 3 prints just the owning package's name with -qW.
+    : > /tmp/shipped-owners
+    while read -r lib; do
+        owner=$(apk info -qW "$lib") && [ -n "$owner" ] || {
+            echo "No Alpine package owns $lib" >&2
+            exit 1
+        }
+        echo "$owner" >> /tmp/shipped-owners
+    done < /tmp/shipped-libs
+    shipped=" $pkgs $(sort -u /tmp/shipped-owners | tr '\n' ' ')"
+    mkdir -p "$dest/pkg/lib/apk/db"
+    awk -v shipped="$shipped" '
+        function flush() {
+            if (block != "" && index(shipped, " " p " "))
+                printf "%s\n", block
+            block = ""; p = ""
+        }
+        /^$/ { flush(); next }
+        { block = block $0 "\n" }
+        /^P:/ { p = substr($0, 3) }
+        END { flush() }
+    ' /lib/apk/db/installed > "$dest/pkg/lib/apk/db/installed"
+    echo "Shipped Alpine packages:"
+    grep '^P:' "$dest/pkg/lib/apk/db/installed" | cut -c3- | sort | tr '\n' ' '
+    echo
+
+    # Remove the originals, then prove the copies stand alone.
+    apk del --no-cache $pkgs >/dev/null
+    for f in $elves; do
+        ldd "$f" 2>&1 | awk -v f="$f" -v lib="$dest/lib/" '
+            /Error loading shared library/ { print f ": " $0; bad = 1 }
+            $2 == "=>" && $1 !~ /^libc\.musl/ && index($3, lib) != 1 { print f ": " $0; bad = 1 }
+            END { exit bad }'
+    done
+
+    "$dest/pkg/usr/bin/valkey-server" --version
+
+    pgbin="$dest/pkg/usr/libexec/postgresql$PG"
+    adduser -D -H pgcheck
+    check=$(mktemp -d)
+    chown pgcheck "$check"
+    su -s /bin/sh pgcheck -c "
+        set -eu
+        '$pgbin/initdb' -D '$check/data' -U slurmview --auth=trust \
+            --encoding=UTF8 --locale=C --locale-provider=libc >/dev/null
+        '$pgbin/postgres' -D '$check/data' -c listen_addresses= -k '$check' >'$check/log' 2>&1 &
+        tries=0
+        until '$pgbin/pg_isready' -q -h '$check' -U slurmview; do
+            tries=\$((tries + 1))
+            if [ \$tries -ge 100 ]; then cat '$check/log'; exit 1; fi
+            sleep 0.2
+        done
+        '$pgbin/createdb' -h '$check' -U slurmview slurmview
+        '$pgbin/psql' -h '$check' -U slurmview -d slurmview -tAc 'SELECT version()'
+        '$pgbin/pg_ctl' -D '$check/data' stop -m fast >/dev/null
+    "
+    rm -rf "$check"
+    deluser pgcheck
+
+    # SBOM of everything under /opt/slurm-view, stored in the image. CI copies
+    # it out for the release, its attestation and the vulnerability scan.
+    SYFT_CHECK_FOR_APP_UPDATE=false syft scan "dir:$dest" -q \
+        --source-name slurm-view-rpc \
+        --select-catalogers +cargo-auditable-binary-cataloger \
+        -o "cyclonedx-json@1.6=$dest/share/sbom.cdx.json" \
+        -o "spdx-json=$dest/share/sbom.spdx.json"
+    for want in "postgresql$PG@" "postgresql$PG-client@" valkey@ musl@ pkg:cargo/tonic@ pkg:cargo/sqlx@; do
+        grep -q "$want" "$dest/share/sbom.cdx.json" || {
+            echo "SBOM is missing $want" >&2
+            exit 1
+        }
+    done
+
+Bootstrap: scratch
+Stage: final
+
+%arguments
+    VERSION=dev
+
+%setup
+    set -eu
+    root="$APPTAINER_ROOTFS"
+    # Merged-/usr skeleton: /bin, /lib64 and friends point into /usr, which is
+    # the host's at run time. Mount points for the launcher's binds follow.
+    for dir in usr opt etc run tmp var/tmp var/lib/sss home proc sys dev; do
+        mkdir -p "$root/$dir"
+    done
+    for dir in bin sbin lib lib64; do
+        ln -sfn "usr/$dir" "$root/$dir"
+    done
+    ln -sfn ../run "$root/var/run"
+    for file in passwd group nsswitch.conf ld.so.cache hosts resolv.conf localtime; do
+        : > "$root/etc/$file"
+    done
+
+%files from build
+    /opt/slurm-view /opt/slurm-view
+
+%files
+    src/rpc/apptainer/start /opt/slurm-view/libexec/start
+    src/rpc/apptainer/slurm-view-rpc /opt/slurm-view/share/slurm-view-rpc
+    config.d/default.yaml /opt/slurm-view/share/default.yaml
+
+%environment
+    export PATH="/opt/slurm-view/bin:${PATH:-/usr/local/bin:/usr/bin}"
+
+%runscript
+    exec /opt/slurm-view/libexec/start "$@"
+
+%startscript
+    exec /opt/slurm-view/libexec/start "$@"
+
+%labels
+    org.opencontainers.image.title slurm-view-rpc
+    org.opencontainers.image.version {{ VERSION }}
+    org.opencontainers.image.source https://github.com/Anish-Chanda/slurm-view
+    org.opencontainers.image.licenses MIT
+
+%help
+    SlurmView shared RPC service: runs Slurm reads for every connected
+    Open OnDemand app. Bundles Valkey for the live cache and PostgreSQL for
+    dashboard history; each starts unless REDIS_URL or DATABASE_URL is set.
+
+    The image uses the host's /usr and Slurm installation, so start it with the
+    slurm-view-rpc launcher rather than plain `apptainer run`. To get the
+    launcher out of the image:
+
+        apptainer exec -B /usr:/usr:ro slurm-view-rpc.sif \
+            cat /opt/slurm-view/share/slurm-view-rpc > slurm-view-rpc
+        chmod +x slurm-view-rpc
+
+    Then, on a node where `squeue` works:
+
+        RPC_ADDR=0.0.0.0:50551 ./slurm-view-rpc --image slurm-view-rpc.sif start
+
+    The bundled database lives in $SLURMVIEW_DATA_DIR, by default
+    ~/.local/share/slurm-view. See docs/apptainer.md in the repository.

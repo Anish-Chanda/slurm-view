@@ -38,7 +38,9 @@ function createApp(v1Deps: V1RouterDeps = {}): Express {
 
   // Serve the production React build.
   const reactDistPath = path.join(PROJECT_ROOT, 'dist', 'client');
-  app.use(basePath, express.static(reactDistPath, { index: false }));
+  // dotfiles: 'ignore' also refuses files inside dot directories (the default
+  // only refuses dot-named files), keeping dist/client/.sbom out of reach.
+  app.use(basePath, express.static(reactDistPath, { index: false, dotfiles: 'ignore' }));
 
   // The build uses relative asset URLs, so the shell HTML sets a base tag to
   // the application root. Without it, ./assets/... under /jobs/123 resolves

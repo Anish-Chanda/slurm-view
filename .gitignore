@@ -5,3 +5,6 @@ dist/
 config.d/topology.yaml
 
 /app.env
+
+# Apptainer images built from src/rpc/apptainer
+*.sif

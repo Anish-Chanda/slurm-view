@@ -163,4 +163,6 @@ and dashboard history. Start with the [handoff overview](docs/HANDOFF.md), then:
 - [Feature guide](docs/features.md): Node Status, History, Settings
 - [Configuration reference](docs/configuration.md): every config key, the rack layout file, environment variables
 - [Shared service and history](docs/shared-service.md): deployment
+- [Apptainer image](docs/apptainer.md): run the RPC service, with its database and cache, from a single image
+- [SBOMs](docs/sbom.md): what each release ships, and how to verify and scan it
 - [Developer guide](docs/development.md): build, test, extend

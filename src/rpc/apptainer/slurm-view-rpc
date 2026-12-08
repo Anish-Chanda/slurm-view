@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Run the SlurmView RPC Apptainer image against this host's Slurm.
+#
+#   slurm-view-rpc [--image SIF] start      start a background instance
+#   slurm-view-rpc stop                     stop it
+#   slurm-view-rpc status                   list it with its log files
+#   slurm-view-rpc [--image SIF] run        run in the foreground (systemd, supervisors)
+#   slurm-view-rpc [--image SIF] exec CMD   run a command in the image, e.g. `exec client jobs`
+#   slurm-view-rpc binds                    print the bind list for your own apptainer command
+#
+# SIF defaults to $SLURMVIEW_SIF, then slurm-view-rpc.sif beside this script.
+# Run it where `squeue` works: the image uses the host's /usr, Slurm
+# installation, configuration and munge socket. The service reads its usual
+# environment (RPC_ADDR, DATABASE_URL, REDIS_URL, SLURMVIEW_SHARED_READS, ...),
+# which Apptainer passes through.
+#
+#   SLURMVIEW_INSTANCE      instance name (default slurm-view-rpc)
+#   SLURMVIEW_EXTRA_BINDS   more binds, comma-separated src[:dst[:opts]],
+#                           e.g. a munge socket outside /run/munge
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+name=${SLURMVIEW_INSTANCE:-slurm-view-rpc}
+image=${SLURMVIEW_SIF:-$here/slurm-view-rpc.sif}
+
+die() {
+    echo "slurm-view-rpc: $*" >&2
+    exit 1
+}
+
+usage() {
+    sed -n '2,20s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    exit "${1:-0}"
+}
+
+binds=()
+slurm_bin=
+
+add_bind() {
+    # add_bind PATH [OPTS]: bind PATH at the same place if it exists.
+    local path=$1 opts=${2:-ro}
+    [[ -e $path ]] || return 0
+    binds+=("$path:$path:$opts")
+}
+
+collect_binds() {
+    local squeue prefix
+    squeue=$(command -v squeue) ||
+        die "squeue is not on PATH; load the Slurm module or fix PATH first"
+    slurm_bin=$(dirname "$(readlink -f "$squeue")")
+    prefix=$(dirname "$slurm_bin")
+
+    # The host's userland: Slurm's libraries, Perl for seff, NSS modules.
+    binds=("/usr:/usr:ro")
+    case "$prefix/" in
+        /usr/*) ;;
+        *) add_bind "$prefix" ;;
+    esac
+
+    # Slurm configuration and authentication.
+    add_bind /etc/slurm
+    if [[ -n ${SLURM_CONF:-} ]]; then
+        add_bind "$(dirname "$(readlink -f "$SLURM_CONF")")"
+    fi
+    add_bind /run/slurm
+    add_bind /run/munge rw
+
+    # Name lookups and the dynamic loader's view of the host.
+    local file
+    for file in /etc/passwd /etc/group /etc/nsswitch.conf /etc/ld.so.cache; do
+        add_bind "$file"
+    done
+    add_bind /var/lib/sss rw
+    for file in /etc/alternatives /etc/pki /etc/ssl /etc/crypto-policies; do
+        add_bind "$file"
+    done
+
+    if [[ -n ${SLURMVIEW_EXTRA_BINDS:-} ]]; then
+        local extra
+        IFS=, read -r -a extra <<<"$SLURMVIEW_EXTRA_BINDS"
+        binds+=("${extra[@]}")
+    fi
+}
+
+container_args() {
+    collect_binds
+    local bind
+    args=()
+    for bind in "${binds[@]}"; do
+        args+=(--bind "$bind")
+    done
+    args+=(--env "SLURMVIEW_SLURM_BIN=$slurm_bin")
+}
+
+find_apptainer() {
+    apptainer=$(command -v apptainer || command -v singularity) ||
+        die "apptainer is not installed or not on PATH"
+}
+
+need_image() {
+    [[ -f $image ]] || die "image not found: $image (pass --image or set SLURMVIEW_SIF)"
+}
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --image)
+            [[ $# -ge 2 ]] || die "--image needs a path"
+            image=$2
+            shift 2
+            ;;
+        --image=*)
+            image=${1#--image=}
+            shift
+            ;;
+        -h | --help) usage ;;
+        *) break ;;
+    esac
+done
+
+command=${1:-}
+[[ -n $command ]] || usage 1
+shift
+
+case $command in
+    start | run | exec | stop | status) find_apptainer ;;
+esac
+
+case $command in
+    start)
+        need_image
+        container_args
+        "$apptainer" instance start "${args[@]}" "$image" "$name"
+        echo "Started instance $name. Logs: $apptainer instance list --logs $name"
+        ;;
+    run)
+        need_image
+        container_args
+        exec "$apptainer" run "${args[@]}" "$image"
+        ;;
+    exec)
+        [[ $# -gt 0 ]] || die "exec needs a command, e.g. exec client jobs"
+        need_image
+        container_args
+        exec "$apptainer" exec "${args[@]}" "$image" "$@"
+        ;;
+    stop)
+        exec "$apptainer" instance stop "$name"
+        ;;
+    status)
+        exec "$apptainer" instance list --logs "$name"
+        ;;
+    binds)
+        collect_binds
+        (IFS=,; echo "${binds[*]}")
+        ;;
+    *)
+        echo "slurm-view-rpc: unknown command: $command" >&2
+        usage 1
+        ;;
+esac

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import sbom from 'rollup-plugin-sbom'
 
 export default defineConfig({
   plugins: [
@@ -13,6 +14,17 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    // CycloneDX SBOM of the modules actually bundled into dist/client. Its
+    // libraries are devDependencies, so an npm-level SBOM would miss them.
+    // Written under a dot directory, which express.static refuses to serve:
+    // it ships in the release tarball for SBOM tools, not to browsers.
+    sbom({
+      specVersion: '1.6',
+      outDir: '.sbom',
+      outFilename: 'client.cdx',
+      includeWellKnown: false,
+      saveTimestamp: false,
+    }),
   ],
 
   root: 'src/client',

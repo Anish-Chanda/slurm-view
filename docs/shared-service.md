@@ -12,7 +12,7 @@ npm run build
 cargo build --release --locked --manifest-path src/rpc/Cargo.toml
 ```
 
-Deploy the built app with its `dist/`, dependencies, `proto/`, configuration and `app.js`. The service executable is `src/rpc/target/release/rpc`. It can run on any host where its Unix account can run the cluster's Slurm commands.
+Deploy the built app with its `dist/`, dependencies, `proto/`, configuration and `app.js`. To run the service from a prebuilt Apptainer image instead of building it, see [apptainer.md](apptainer.md). Otherwise the service executable is `src/rpc/target/release/rpc`. It can run on any host where its Unix account can run the cluster's Slurm commands.
 
 ## Start the service
 
