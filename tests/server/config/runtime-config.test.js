@@ -19,8 +19,9 @@ function createBaseConfigLines(overrides = {}) {
     const navbarEnabled = overrides.navbarEnabled ?? true;
     const navbarTitle = overrides.navbarTitle ?? 'Slurm View';
     const navbarColor = overrides.navbarColor ?? '#0f766e';
+    const myJobsEnabled = overrides.myJobsEnabled;
 
-    return [
+    const lines = [
         'stats:',
         '  cpuLoad:',
         '    thresholds:',
@@ -39,6 +40,16 @@ function createBaseConfigLines(overrides = {}) {
         `    title: ${navbarTitle}`,
         `    color: "${navbarColor}"`
     ];
+
+    if (myJobsEnabled !== undefined) {
+        lines.push(
+            '  filters:',
+            '    myJobs:',
+            `      enabled: ${myJobsEnabled}`
+        );
+    }
+
+    return lines;
 }
 
 describe('runtime config loader', () => {
@@ -87,9 +98,75 @@ describe('runtime config loader', () => {
                     enabled: true,
                     title: 'Slurm View',
                     color: '#0f766e'
+                },
+                filters: {
+                    myJobs: {
+                        enabled: true
+                    }
                 }
             }
         });
+    });
+
+    test('enables My Jobs by default when existing config omits the filter settings', () => {
+        tempConfigDir = createTempConfigDir();
+
+        writeConfigFile(tempConfigDir, 'default.yaml', createBaseConfigLines().join('\n'));
+
+        const config = loadRuntimeConfig(tempConfigDir);
+
+        expect(config.ui.filters.myJobs.enabled).toBe(true);
+    });
+
+    test('allows My Jobs to be explicitly disabled', () => {
+        tempConfigDir = createTempConfigDir();
+
+        writeConfigFile(tempConfigDir, 'default.yaml', createBaseConfigLines({
+            myJobsEnabled: false
+        }).join('\n'));
+
+        const config = loadRuntimeConfig(tempConfigDir);
+
+        expect(config.ui.filters.myJobs.enabled).toBe(false);
+    });
+
+    test('user config can disable My Jobs while the system default enables it', () => {
+        tempConfigDir = createTempConfigDir();
+        const systemConfigDir = path.join(tempConfigDir, 'system');
+        const userConfigDir = path.join(tempConfigDir, 'user');
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+        writeConfigFile(systemConfigDir, 'default.yaml', createBaseConfigLines({
+            myJobsEnabled: true
+        }).join('\n'));
+        writeConfigFile(userConfigDir, 'override.yaml', [
+            'ui:',
+            '  filters:',
+            '    myJobs:',
+            '      enabled: false'
+        ].join('\n'));
+
+        const config = loadRuntimeConfig({ systemConfigDir, userConfigDir });
+
+        expect(config.ui.filters.myJobs.enabled).toBe(false);
+        expect(warnSpy).toHaveBeenCalledWith(
+            expect.stringContaining("Conflicting duplicate key 'ui.filters.myJobs.enabled'")
+        );
+        warnSpy.mockRestore();
+    });
+
+    test('applies My Jobs defaults after merging partial filter settings', () => {
+        tempConfigDir = createTempConfigDir();
+
+        writeConfigFile(tempConfigDir, 'default.yaml', createBaseConfigLines().join('\n'));
+        writeConfigFile(tempConfigDir, 'extra.yaml', [
+            'ui:',
+            '  filters: {}'
+        ].join('\n'));
+
+        const config = loadRuntimeConfig(tempConfigDir);
+
+        expect(config.ui.filters.myJobs.enabled).toBe(true);
     });
 
     test('allows same value definitions across multiple files and warns about duplicates', () => {
@@ -258,6 +335,19 @@ describe('runtime config loader', () => {
         }).join('\n'));
 
         expect(() => loadRuntimeConfig(tempConfigDir)).toThrow(/ui.navbar.color: must be a valid hex color/);
+    });
+
+    test('fails when My Jobs enabled is not a boolean', () => {
+        tempConfigDir = createTempConfigDir();
+
+        writeConfigFile(tempConfigDir, 'default.yaml', [
+            ...createBaseConfigLines(),
+            '  filters:',
+            '    myJobs:',
+            '      enabled: "yes"'
+        ].join('\n'));
+
+        expect(() => loadRuntimeConfig(tempConfigDir)).toThrow(/ui.filters.myJobs.enabled/);
     });
 
     test('fails when required values are missing from the final merged config', () => {

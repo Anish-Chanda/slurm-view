@@ -22,6 +22,15 @@ describe('query keys', () => {
     );
   });
 
+  test('My Jobs produces a distinct key and is omitted when inactive', () => {
+    const unfiltered = jobsKeys.list({ page: 1, pageSize: 20 });
+    const filtered = jobsKeys.list({ page: 1, pageSize: 20, myJobs: true });
+
+    expect(filtered).not.toEqual(unfiltered);
+    expect(filtered[2]).toMatchObject({ myJobs: true });
+    expect(unfiltered[2]).not.toHaveProperty('myJobs');
+  });
+
   test('stats key contains the partition, including null for cluster-wide', () => {
     expect(statsKeys.detail(null)).toEqual(['stats', 'detail', { partition: null }]);
     expect(statsKeys.detail('gpu')).toEqual(['stats', 'detail', { partition: 'gpu' }]);

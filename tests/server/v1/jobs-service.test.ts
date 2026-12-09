@@ -24,6 +24,16 @@ function serviceFor(jobs: QueueJob[]): JobsService {
   return new JobsService(source);
 }
 
+function jobsForUsers(users: Array<string | null>): QueueJob[] {
+  const base = loadJobs()[0]!;
+  return users.map((user, index) => ({
+    ...base,
+    id: String(200 + index),
+    jobId: String(200 + index),
+    user,
+  }));
+}
+
 const PAGE = { page: 1, pageSize: 20 };
 
 describe('JobsService.listJobs', () => {
@@ -103,6 +113,70 @@ describe('JobsService.listJobs', () => {
     await expect(
       service.listJobs({ stateReason: 'res*es' }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
+  });
+
+  test('userExact matches the full username case-sensitively', async () => {
+    const jobs = jobsForUsers(['alice', 'alice2', 'malice', 'ALICE']);
+    const service = serviceFor(jobs);
+
+    await expect(
+      service.listJobs({ userExact: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['200']);
+    await expect(
+      service.listJobs({ userExact: 'ALICE' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['203']);
+    await expect(
+      service.listJobs({ userExact: 'ali' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual([]);
+  });
+
+  test('ordinary user filtering remains case-insensitive substring matching', async () => {
+    const jobs = jobsForUsers(['alice', 'alice2', 'malice', 'ALICE']);
+
+    await expect(
+      serviceFor(jobs).listJobs({ user: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['200', '201', '202', '203']);
+    await expect(
+      serviceFor(jobs).listJobs({ user: 'ALI' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['200', '201', '202', '203']);
+  });
+
+  test('null usernames do not match userExact or ordinary user filters', async () => {
+    const jobs = jobsForUsers([null, 'alice']);
+
+    await expect(
+      serviceFor(jobs).listJobs({ userExact: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['201']);
+    await expect(
+      serviceFor(jobs).listJobs({ user: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['201']);
+  });
+
+  test('userExact combines with other filters using AND semantics', async () => {
+    const jobs = jobsForUsers(['alice', 'alice', 'bob']);
+    const service = serviceFor(jobs);
+
+    await expect(
+      service
+        .listJobs({ userExact: 'alice', state: 'RUNNING', partition: 'debug' }, PAGE)
+        .then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual(['200', '201']);
+    await expect(
+      service
+        .listJobs({ userExact: 'alice', user: 'bob' }, PAGE)
+        .then((r) => r.jobs.map((j) => j.id))
+    ).resolves.toEqual([]);
+  });
+
+  test('userExact filtering happens before pagination', async () => {
+    const service = serviceFor(jobsForUsers(['alice', 'alice', 'bob']));
+
+    const first = await service.listJobs({ userExact: 'alice' }, { page: 1, pageSize: 1 });
+    expect(first.jobs.map((job) => job.id)).toEqual(['200']);
+    expect(first.pagination).toEqual({ page: 1, pageSize: 1, totalItems: 2, totalPages: 2 });
+
+    const second = await service.listJobs({ userExact: 'alice' }, { page: 2, pageSize: 1 });
+    expect(second.jobs.map((job) => job.id)).toEqual(['201']);
   });
 
   test('null domain values never match', async () => {

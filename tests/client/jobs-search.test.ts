@@ -18,6 +18,7 @@ describe('parseDashboardSearch', () => {
         account: 'lab',
         state: 'RUNNING',
         stateReason: 'Resources',
+        myJobs: 'true',
       })
     ).toEqual({
       page: 2,
@@ -29,7 +30,15 @@ describe('parseDashboardSearch', () => {
       account: 'lab',
       state: 'RUNNING',
       stateReason: 'Resources',
+      myJobs: true,
     });
+  });
+
+  test('accepts My Jobs as router boolean state and omits inactive values', () => {
+    expect(parseDashboardSearch({ myJobs: true })).toEqual({ page: 1, pageSize: 20, myJobs: true });
+    expect(parseDashboardSearch({ myJobs: 'false' })).toEqual({ page: 1, pageSize: 20 });
+    expect(parseDashboardSearch({ myJobs: false })).toEqual({ page: 1, pageSize: 20 });
+    expect(parseDashboardSearch({ myJobs: '1' })).toEqual({ page: 1, pageSize: 20 });
   });
 
   test('drops invalid values and defaults the page', () => {
@@ -63,15 +72,30 @@ describe('readDashboardSearch', () => {
       pageSize: 50,
     });
   });
+
+  test('maps My Jobs into the filter state', () => {
+    expect(readDashboardSearch({ page: 1, pageSize: 20, myJobs: true }).filters).toEqual({
+      ...EMPTY_FILTERS,
+      myJobs: true,
+    });
+  });
 });
 
 describe('dashboardSearchParams', () => {
   test('round-trips through parseDashboardSearch', () => {
-    const params = dashboardSearchParams({ ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING' }, 2, 50);
+    const params = dashboardSearchParams(
+      { ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING', myJobs: true },
+      2,
+      50
+    );
     expect(parseDashboardSearch(params)).toEqual(params);
   });
 
   test('omits empty filters', () => {
     expect(dashboardSearchParams({ ...EMPTY_FILTERS }, 1, 20)).toEqual({ page: 1, pageSize: 20 });
+    expect(dashboardSearchParams({ ...EMPTY_FILTERS, myJobs: false }, 1, 20)).toEqual({
+      page: 1,
+      pageSize: 20,
+    });
   });
 });
