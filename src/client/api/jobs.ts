@@ -14,6 +14,7 @@ function fetchJobs(input: JobsListInput, options: { signal?: AbortSignal } = {})
   if (input.account !== undefined) params.set('account', input.account);
   if (input.state !== undefined) params.set('state', input.state);
   if (input.stateReason !== undefined) params.set('stateReason', input.stateReason);
+  if (input.myJobs === true) params.set('myJobs', 'true');
   return fetchJson<JobsResponse>(apiUrl(`jobs?${params.toString()}`), options);
 }
 

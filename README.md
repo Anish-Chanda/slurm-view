@@ -126,6 +126,21 @@ Users can override those defaults without modifying the application itself by pl
 ```
 User configuration is loaded before the bundled defaults, so values defined there take precedence.
 
+### My Jobs filter
+
+Slurm View enables the **My Jobs** queue filter by default because it primarily targets Open OnDemand deployments, where the application process runs as the signed-in user. The filter matches jobs whose Slurm username exactly matches the operating system username resolved.
+
+For My Jobs to behave as intended, the username of the process running Slurm View must correspond to the visitor's Slurm username. Standalone deployments that run under a shared service account should explicitly disable the feature:
+
+```yaml
+ui:
+  filters:
+    myJobs:
+      enabled: false
+```
+
+When disabled, the My Jobs button is hidden and My Jobs requests are rejected.
+
 ## Compatibility
 
 Slurm View is currently designed for Open OnDemand installations where the application can invoke the local Slurm command-line tools.

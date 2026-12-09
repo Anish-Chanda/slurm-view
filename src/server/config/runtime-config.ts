@@ -25,6 +25,14 @@ const navbarSchema = z.object({
     color: hexColorSchema
 }).strict();
 
+const myJobsFilterSchema = z.object({
+    enabled: z.boolean().default(true)
+}).strict().default({ enabled: true });
+
+const filtersSchema = z.object({
+    myJobs: myJobsFilterSchema
+}).strict().default({ myJobs: { enabled: true } });
+
 const runtimeConfigSchema = z.object({
     stats: z.object({
         cpuLoad: z.object({
@@ -37,7 +45,8 @@ const runtimeConfigSchema = z.object({
             memory: chartDisplaySchema,
             gpu: chartDisplaySchema
         }).strict(),
-        navbar: navbarSchema
+        navbar: navbarSchema,
+        filters: filtersSchema
     }).strict()
 }).strict().superRefine((value, ctx) => {
     if (value.stats.cpuLoad.thresholds.lowMax >= value.stats.cpuLoad.thresholds.mediumMax) {
@@ -76,6 +85,11 @@ const runtimeConfigPartialSchema = z.object({
             enabled: z.boolean().optional(),
             title: z.string().min(1).optional(),
             color: hexColorSchema.optional()
+        }).strict().optional(),
+        filters: z.object({
+            myJobs: z.object({
+                enabled: z.boolean().optional()
+            }).strict().optional()
         }).strict().optional()
     }).strict().optional()
 }).strict();

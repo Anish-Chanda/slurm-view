@@ -17,6 +17,7 @@ interface DashboardSearch {
   account?: string;
   state?: JobState;
   stateReason?: string;
+  myJobs?: true;
 }
 
 function readText(value: unknown, maxLength: number): string {
@@ -53,6 +54,7 @@ function parseDashboardSearch(search: Record<string, unknown>): DashboardSearch 
   if ((JOB_STATES as readonly string[]).includes(rawState)) params.state = rawState as JobState;
   const stateReason = readText(search.stateReason, 128);
   if (stateReason !== '') params.stateReason = stateReason;
+  if (search.myJobs === true || search.myJobs === 'true') params.myJobs = true;
   return params;
 }
 
@@ -70,6 +72,7 @@ function readDashboardSearch(search: DashboardSearch): {
       account: search.account ?? '',
       state: search.state ?? '',
       stateReason: search.stateReason ?? '',
+      myJobs: search.myJobs === true,
     },
     page: search.page,
     pageSize: search.pageSize,
@@ -80,7 +83,8 @@ function dashboardSearchParams(
   filters: JobsFilterValues,
   page: number,
   pageSize: number
-): DashboardSearch {  return {
+): DashboardSearch {
+  return {
     page,
     pageSize,
     ...(filters.id !== '' ? { id: filters.id } : {}),
@@ -90,6 +94,7 @@ function dashboardSearchParams(
     ...(filters.account !== '' ? { account: filters.account } : {}),
     ...(filters.state !== '' ? { state: filters.state } : {}),
     ...(filters.stateReason !== '' ? { stateReason: filters.stateReason } : {}),
+    ...(filters.myJobs ? { myJobs: true as const } : {}),
   };
 }
 

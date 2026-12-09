@@ -10,6 +10,10 @@ export interface NavbarViewPolicy {
   color: string;
 }
 
+export interface MyJobsFilterViewPolicy {
+  available: boolean;
+}
+
 export interface UiSettingsResponse {
   charts: {
     cpu: ChartViewPolicy;
@@ -17,4 +21,7 @@ export interface UiSettingsResponse {
     gpu: ChartViewPolicy;
   };
   navbar: NavbarViewPolicy;
+  filters: {
+    myJobs: MyJobsFilterViewPolicy;
+  };
 }

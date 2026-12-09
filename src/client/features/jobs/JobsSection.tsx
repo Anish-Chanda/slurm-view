@@ -1,11 +1,12 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useTable } from '@tanstack/react-table';
 import { useCallback, useEffect, useMemo } from 'react';
 import { errorMessage } from '../../api/client.ts';
 import { fetchJobs } from '../../api/jobs.ts';
 import { fetchPartitions } from '../../api/partitions.ts';
-import { jobsKeys, partitionKeys } from '../../api/query-keys.ts';
+import { fetchUiSettings } from '../../api/ui-settings.ts';
+import { jobsKeys, partitionKeys, uiSettingsKeys } from '../../api/query-keys.ts';
 import type { JobsListInput } from '../../api/query-keys.ts';
 import { EmptyState } from '../../components/EmptyState.tsx';
 import { ErrorPanel } from '../../components/ErrorPanel.tsx';
@@ -28,7 +29,39 @@ function toQueryInput(filters: JobsFilterValues, page: number, pageSize: number)
     ...(filters.account !== '' ? { account: filters.account } : {}),
     ...(filters.state !== '' ? { state: filters.state } : {}),
     ...(filters.stateReason !== '' ? { stateReason: filters.stateReason } : {}),
+    ...(filters.myJobs ? { myJobs: true } : {}),
   };
+}
+
+function queryUsesMyJobs(queryKey: readonly unknown[] | undefined): boolean {
+  const input = queryKey?.[2];
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    (input as { myJobs?: unknown }).myJobs === true
+  );
+}
+
+function MyJobsUnavailableNotice({ onRemove }: { onRemove: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800"
+    >
+      <p className="font-medium">My Jobs is unavailable</p>
+      <p className="mt-1">
+        My Jobs is unavailable on this deployment. Remove the My Jobs filter to view the job
+        queue.
+      </p>
+      <button
+        type="button"
+        className="mt-3 rounded bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700"
+        onClick={onRemove}
+      >
+        Clear My Jobs filter
+      </button>
+    </div>
+  );
 }
 
 function JobsSection() {
@@ -62,6 +95,18 @@ function JobsSection() {
     staleTime: 600_000,
   });
 
+  // View settings are fixed for the server lifetime and cached indefinitely.
+  const uiSettingsQuery = useQuery({
+    queryKey: uiSettingsKeys.detail,
+    queryFn: ({ signal }) => fetchUiSettings({ signal }),
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+  const myJobsAvailable = uiSettingsQuery.data?.filters?.myJobs?.available === true;
+  const myJobsUnavailable =
+    filters.myJobs && uiSettingsQuery.data !== undefined && !myJobsAvailable;
+
   const jobsQuery = useQuery({
     queryKey: jobsKeys.list(queryInput),
     queryFn: ({ signal }) => fetchJobs(queryInput, { signal }),
@@ -70,15 +115,21 @@ function JobsSection() {
     // remain disabled by the query defaults.
     refetchInterval: 30_000,
     refetchOnMount: true,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      queryUsesMyJobs(previousQuery?.queryKey) === filters.myJobs ? previousData : undefined,
   });
 
   const totalPages = jobsQuery.data?.pagination.totalPages ?? 0;
   useEffect(() => {
-    if (jobsQuery.data !== undefined && totalPages > 0 && page > totalPages) {
+    if (
+      jobsQuery.data !== undefined &&
+      jobsQuery.isPlaceholderData !== true &&
+      totalPages > 0 &&
+      page > totalPages
+    ) {
       commitSearch(filters, totalPages, pageSize);
     }
-  }, [jobsQuery.data, totalPages, page, filters, pageSize, commitSearch]);
+  }, [jobsQuery.data, jobsQuery.isPlaceholderData, totalPages, page, filters, pageSize, commitSearch]);
 
   const table = useTable({
     features: jobsTableFeatures,
@@ -115,12 +166,18 @@ function JobsSection() {
           partitions={[]}
           partitionsUnavailable={partitionsUnavailable}
           partitionsStale={partitionsStale}
+          myJobsAvailable={myJobsAvailable}
           onPartitionsRetry={() => partitionsQuery.refetch()}
           onFiltersChange={handleFiltersChange}
         />
+        {myJobsUnavailable ? (
+          <MyJobsUnavailableNotice
+            onRemove={() => handleFiltersChange({ ...filters, myJobs: false })}
+          />
+        ) : null}
         {jobsQuery.isPending ? (
           <JobsTableSkeleton columnCount={columns.length} />
-        ) : (
+        ) : myJobsUnavailable ? null : (
           <ErrorPanel message={errorMessage(jobsQuery.error)} onRetry={() => jobsQuery.refetch()} />
         )}
       </section>
@@ -142,6 +199,7 @@ function JobsSection() {
         partitions={partitionsQuery.data?.partitions ?? []}
         partitionsUnavailable={partitionsUnavailable}
         partitionsStale={partitionsStale}
+        myJobsAvailable={myJobsAvailable}
         onPartitionsRetry={() => partitionsQuery.refetch()}
         onFiltersChange={handleFiltersChange}
       />
