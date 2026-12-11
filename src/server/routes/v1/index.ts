@@ -22,6 +22,7 @@ interface V1RouterDeps {
   seffRun?: SeffRunFn;
   pendingAnalysis?: PendingAnalysisDeps;
   slurmContext?: SlurmContext;
+  myJobsUsername?: string | null;
 }
 
 function createV1Router(deps: V1RouterDeps = {}): Router {
@@ -34,9 +35,9 @@ function createV1Router(deps: V1RouterDeps = {}): Router {
     res.json(body);
   });
 
-  router.use('/jobs', createJobsRouter(deps.jobsCache, deps.seffRun, deps.pendingAnalysis, deps.slurmContext, deps.arrayTasksCache));
+  router.use('/jobs', createJobsRouter(deps.jobsCache, deps.seffRun, deps.pendingAnalysis, deps.slurmContext, deps.arrayTasksCache, deps.myJobsUsername));
   router.use('/stats', createStatsRouter(deps.nodesCache));
-  router.use('/ui-settings', createUiSettingsRouter());
+  router.use('/ui-settings', createUiSettingsRouter(deps.myJobsUsername));
   router.use('/partitions', createPartitionsRouter(deps.partitionsCache));
 
   router.use((_req: Request, _res: Response, next: NextFunction) => {

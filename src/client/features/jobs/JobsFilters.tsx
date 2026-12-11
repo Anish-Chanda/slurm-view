@@ -19,6 +19,7 @@ interface JobsFilterValues {
   account: string;
   state: '' | JobState;
   stateReason: string;
+  myJobs: boolean;
 }
 
 const EMPTY_FILTERS: JobsFilterValues = {
@@ -29,9 +30,10 @@ const EMPTY_FILTERS: JobsFilterValues = {
   account: '',
   state: '',
   stateReason: '',
+  myJobs: false,
 };
 
-const FILTER_LABELS: Record<keyof JobsFilterValues, string> = {
+const FILTER_LABELS: Record<CanonicalKey, string> = {
   id: 'Job ID',
   partition: 'Partition',
   name: 'Name',
@@ -40,6 +42,16 @@ const FILTER_LABELS: Record<keyof JobsFilterValues, string> = {
   state: 'State',
   stateReason: 'State reason',
 };
+
+const TEXT_FILTER_KEYS: CanonicalKey[] = [
+  'id',
+  'partition',
+  'name',
+  'user',
+  'account',
+  'state',
+  'stateReason',
+];
 
 const FIELD_OPTIONS: Array<{ value: CanonicalKey; label: string }> = [
   { value: 'id', label: 'Job ID' },
@@ -59,7 +71,8 @@ function filtersEqual(left: JobsFilterValues, right: JobsFilterValues): boolean 
     left.user === right.user &&
     left.account === right.account &&
     left.state === right.state &&
-    left.stateReason === right.stateReason
+    left.stateReason === right.stateReason &&
+    left.myJobs === right.myJobs
   );
 }
 
@@ -68,6 +81,7 @@ interface JobsFiltersProps {
   partitions: string[];
   partitionsUnavailable: boolean;
   partitionsStale: boolean;
+  myJobsAvailable: boolean;
   onPartitionsRetry: () => void;
   onFiltersChange: (filters: JobsFilterValues) => void;
 }
@@ -78,6 +92,7 @@ function JobsFilters({
   partitions,
   partitionsUnavailable,
   partitionsStale,
+  myJobsAvailable,
   onPartitionsRetry,
   onFiltersChange,
 }: JobsFiltersProps) {
@@ -185,17 +200,33 @@ function JobsFilters({
     setHint(null);
   }
 
-  function removeFilter(key: keyof JobsFilterValues) {
+  function removeFilter(key: CanonicalKey) {
     onFiltersChange({ ...filters, [key]: '' });
   }
 
-  const activeEntries = (Object.entries(filters) as Array<[keyof JobsFilterValues, string]>).filter(
-    ([, value]) => value !== '',
+  const activeEntries = TEXT_FILTER_KEYS.filter((key) => filters[key] !== '').map(
+    (key) => [key, filters[key]] as const,
   );
   const compound = isCompoundFilterText(draft);
 
   return (
     <div className="mb-4">
+      {myJobsAvailable ? (
+        <div className="mb-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-pressed={filters.myJobs}
+            className={`rounded border px-3 py-1.5 text-sm font-medium transition-colors ${
+              filters.myJobs
+                ? 'border-blue-600 bg-blue-500 text-white hover:bg-blue-600'
+                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+            }`}
+            onClick={() => onFiltersChange({ ...filters, myJobs: !filters.myJobs })}
+          >
+            My Jobs
+          </button>
+        </div>
+      ) : null}
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -340,8 +371,21 @@ function JobsFilters({
           Partition list may be out of date.
         </p>
       ) : null}
-      {activeEntries.length > 0 ? (
+      {filters.myJobs || activeEntries.length > 0 ? (
         <div id="active-filters" className="mt-2 flex flex-wrap gap-2" aria-label="Active filters">
+          {filters.myJobs ? (
+            <span className="flex items-center rounded-full bg-gray-300 px-3 py-1 text-sm text-gray-700">
+              My Jobs
+              <button
+                type="button"
+                aria-label="Remove My Jobs filter"
+                className="ml-2 font-bold text-red-500"
+                onClick={() => onFiltersChange({ ...filters, myJobs: false })}
+              >
+                ×
+              </button>
+            </span>
+          ) : null}
           {activeEntries.map(([key, value]) => (
             <span
               key={key}

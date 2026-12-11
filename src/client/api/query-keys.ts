@@ -11,10 +11,11 @@ interface JobsListInput {
   account?: string;
   state?: JobState;
   stateReason?: string;
+  myJobs?: boolean;
 }
 
 function jobsListKey(input: JobsListInput): readonly unknown[] {
-  const { page, pageSize, id, partition, name, user, account, state, stateReason } = input;
+  const { page, pageSize, id, partition, name, user, account, state, stateReason, myJobs } = input;
   return [
     'jobs',
     'list',
@@ -28,6 +29,7 @@ function jobsListKey(input: JobsListInput): readonly unknown[] {
       ...(account !== undefined ? { account } : {}),
       ...(state !== undefined ? { state } : {}),
       ...(stateReason !== undefined ? { stateReason } : {}),
+      ...(myJobs === true ? { myJobs } : {}),
     },
   ];
 }

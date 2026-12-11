@@ -2,16 +2,21 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EMPTY_FILTERS, JobsFilters } from '../../src/client/features/jobs/JobsFilters';
+import type { JobsFilterValues } from '../../src/client/features/jobs/JobsFilters';
 
-function renderFilters(onFiltersChange: jest.Mock = jest.fn()) {
+function renderFilters(
+  onFiltersChange: jest.Mock = jest.fn(),
+  options: { filters?: JobsFilterValues; myJobsAvailable?: boolean } = {}
+) {
   return {
     onFiltersChange,
     ...render(
       <JobsFilters
-        filters={EMPTY_FILTERS}
+        filters={options.filters ?? EMPTY_FILTERS}
         partitions={['cluster-a', 'gpu']}
         partitionsUnavailable={false}
         partitionsStale={false}
+        myJobsAvailable={options.myJobsAvailable ?? true}
         onPartitionsRetry={() => {}}
         onFiltersChange={onFiltersChange}
       />
@@ -23,6 +28,42 @@ describe('JobsFilters', () => {
   test('selector defaults to Job ID like the old UI', () => {
     renderFilters();
     expect((screen.getByLabelText('Filter field') as HTMLSelectElement).value).toBe('id');
+  });
+
+  test('My Jobs toggle is hidden when unavailable', () => {
+    renderFilters(jest.fn(), { myJobsAvailable: false });
+    expect(screen.queryByRole('button', { name: 'My Jobs' })).toBeNull();
+  });
+
+  test('My Jobs toggle exposes its pressed state and preserves other filters', async () => {
+    const { onFiltersChange } = renderFilters(jest.fn(), {
+      filters: { ...EMPTY_FILTERS, user: 'alice' },
+    });
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('button', { name: 'My Jobs' });
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await user.click(toggle);
+
+    expect(onFiltersChange).toHaveBeenCalledWith({
+      ...EMPTY_FILTERS,
+      user: 'alice',
+      myJobs: true,
+    });
+  });
+
+  test('active My Jobs renders a removable chip even when the toggle is hidden', async () => {
+    const { onFiltersChange } = renderFilters(jest.fn(), {
+      filters: { ...EMPTY_FILTERS, myJobs: true },
+      myJobsAvailable: false,
+    });
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole('button', { name: 'My Jobs' })).toBeNull();
+    expect(screen.getByText('My Jobs')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Remove My Jobs filter' }));
+    expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, myJobs: false });
   });
 
   test('compound input disables and dims the field selector', async () => {

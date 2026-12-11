@@ -8,7 +8,7 @@ import { getRuntimeConfig } from '../config/runtime-config.js';
 
 const uiSettingsQuerySchema = z.strictObject({});
 
-function toUiSettingsResponse(): UiSettingsResponse {
+function toUiSettingsResponse(myJobsUsername: string | null = null): UiSettingsResponse {
   const config = getRuntimeConfig();
   return {
     charts: {
@@ -21,10 +21,18 @@ function toUiSettingsResponse(): UiSettingsResponse {
       title: config.ui.navbar.title,
       color: config.ui.navbar.color,
     },
+    filters: {
+      myJobs: {
+        available:
+          config.ui.filters.myJobs.enabled &&
+          myJobsUsername !== null &&
+          myJobsUsername.length > 0,
+      },
+    },
   };
 }
 
-function createUiSettingsHandler() {
+function createUiSettingsHandler(myJobsUsername: string | null = null) {
   return asyncHandler(async (req, res) => {
     const parsed = uiSettingsQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -34,7 +42,7 @@ function createUiSettingsHandler() {
       throw new HttpError(ProblemCode.BadRequest, `Invalid query parameters: ${detail}`);
     }
     try {
-      res.json(toUiSettingsResponse());
+      res.json(toUiSettingsResponse(myJobsUsername));
     } catch (error) {
       throw toHttpError(error);
     }

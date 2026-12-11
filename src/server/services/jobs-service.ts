@@ -10,6 +10,7 @@ interface JobsFilter {
   partition?: string;
   name?: string;
   user?: string;
+  userExact?: string;
   account?: string;
   state?: string;
   stateReason?: string;
@@ -82,6 +83,9 @@ function applyJobsFilter(jobs: readonly QueueJob[], filter: JobsFilter): QueueJo
       return false;
     }
     if (!isBlank(filter.user) && !containsIgnoreCase(job.user, filter.user!)) {
+      return false;
+    }
+    if (!isBlank(filter.userExact) && !equals(job.user, filter.userExact!)) {
       return false;
     }
     if (!isBlank(filter.account) && !containsIgnoreCase(job.account, filter.account!)) {

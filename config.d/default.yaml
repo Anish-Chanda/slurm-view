@@ -15,3 +15,6 @@ ui:
     enabled: true
     title: Slurm View
     color: "#e7000b"
+  filters:
+    myJobs:
+      enabled: true

@@ -11,6 +11,7 @@ import { AssocCache } from './cache/assoc-cache.js';
 import { QosCache } from './cache/qos-cache.js';
 import { SprioWeightsCache } from './cache/sprio-weights-cache.js';
 import { PollingService } from './services/polling-service.js';
+import { resolveMyJobsUsername } from './my-jobs.js';
 import {
   initializeRuntimeConfig,
   SYSTEM_CONFIG_DIR_PATH,
@@ -43,8 +44,10 @@ async function initializeSlurm(): Promise<SupportedDataParser> {
 }
 
 async function startServer(): Promise<ServerRuntime> {
+  let myJobsUsername: string | null = null;
   try {
-    initializeRuntimeConfig();
+    const config = initializeRuntimeConfig();
+    myJobsUsername = resolveMyJobsUsername(config.ui.filters.myJobs.enabled);
     console.log(`[Config] Runtime configuration loaded from ${SYSTEM_CONFIG_DIR_PATH} with optional user overrides from ${USER_CONFIG_DIR_PATH}`);
   } catch (error) {
     console.error(`[Config] Failed to load runtime configuration: ${getErrorMessage(error)}`);
@@ -83,6 +86,7 @@ async function startServer(): Promise<ServerRuntime> {
     slurmContext,
     nodesCache,
     partitionsCache,
+    myJobsUsername,
     pendingAnalysis: {
       slurmContext,
       jobsCache,

@@ -80,9 +80,28 @@ function okJson(body: unknown): Response {
 }
 
 const PARTITIONS_BODY = { partitions: ['gpu'], updatedAt: '2026-09-09T12:00:00.000Z' };
+const UI_SETTINGS_BODY = {
+  charts: {
+    cpu: { showSecondaryLayer: true },
+    memory: { showSecondaryLayer: true },
+    gpu: { showSecondaryLayer: true },
+  },
+  navbar: { enabled: true, title: 'Slurm View', color: '#e7000b' },
+  filters: { myJobs: { available: true } },
+};
+const UI_SETTINGS_UNAVAILABLE_BODY = {
+  ...UI_SETTINGS_BODY,
+  filters: { myJobs: { available: false } },
+};
 
-function setupFetch(jobsHandler: (url: string) => Promise<Response> | Response) {
+function setupFetch(
+  jobsHandler: (url: string) => Promise<Response> | Response,
+  uiSettingsHandler: () => Promise<Response> | Response = () => okJson(UI_SETTINGS_BODY)
+) {
   const fetchMock = jest.fn((url: string) => {
+    if (url.includes('/api/v1/ui-settings')) {
+      return Promise.resolve(uiSettingsHandler());
+    }
     if (url.includes('/api/v1/partitions')) {
       return Promise.resolve(okJson(PARTITIONS_BODY));
     }
@@ -105,11 +124,12 @@ function renderSection(initialUrl: string, options: { client?: QueryClient } = {
     history: createMemoryHistory({ initialEntries: [initialUrl] }),
   });
   const client = options.client ?? createTestQueryClient();
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
+  return { ...view, router, client };
 }
 
 const originalFetch = global.fetch;
@@ -277,6 +297,245 @@ describe('JobsSection', () => {
     await waitFor(() =>
       expect(screen.getByText('No jobs match the current filters.')).toBeTruthy()
     );
+  });
+
+  test('My Jobs toggle activates the filter, resets pagination, and keeps other filters', async () => {
+    const fetchMock = setupFetch((url) => {
+      const params = new URL(url).searchParams;
+      const page = Number(params.get('page'));
+      return params.get('myJobs') === 'true'
+        ? okJson(jobsPage(['9'], page, 10, 1))
+        : okJson(jobsPage(['1'], page, 10, 25));
+    });
+    renderSection('/?user=alice&page=2&pageSize=10');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    const toggle = screen.getByRole('button', { name: 'My Jobs' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+
+    fetchMock.mockClear();
+    await user.click(toggle);
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const params = new URL(url as string).searchParams;
+          return (
+            params.get('myJobs') === 'true' &&
+            params.get('page') === '1' &&
+            params.get('user') === 'alice'
+          );
+        })
+      ).toBe(true)
+    );
+    await waitFor(() => expect(screen.getByText('job-9')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'My Jobs' }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Remove My Jobs filter' })).toBeTruthy();
+    expect(screen.getByText('User: alice')).toBeTruthy();
+
+    fetchMock.mockClear();
+    await user.click(screen.getByRole('button', { name: 'My Jobs' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const params = new URL(url as string).searchParams;
+          return (
+            !params.has('myJobs') &&
+            params.get('page') === '1' &&
+            params.get('user') === 'alice'
+          );
+        })
+      ).toBe(true)
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'My Jobs' }).getAttribute('aria-pressed')).toBe(
+        'false'
+      )
+    );
+    expect(screen.queryByRole('button', { name: 'Remove My Jobs filter' })).toBeNull();
+  });
+
+  test('removing the My Jobs chip deactivates the filter and resets pagination', async () => {
+    const fetchMock = setupFetch((url) => {
+      const params = new URL(url).searchParams;
+      const page = Number(params.get('page'));
+      return params.get('myJobs') === 'true'
+        ? okJson(jobsPage(['9'], page, 10, 15))
+        : okJson(jobsPage(['1'], page, 10, 15));
+    });
+    renderSection('/?myJobs=true&user=alice&page=2&pageSize=10');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('job-9')).toBeTruthy());
+    fetchMock.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Remove My Jobs filter' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const params = new URL(url as string).searchParams;
+          return (
+            !params.has('myJobs') &&
+            params.get('page') === '1' &&
+            params.get('user') === 'alice'
+          );
+        })
+      ).toBe(true)
+    );
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Remove My Jobs filter' })).toBeNull();
+  });
+
+  test('pagination preserves My Jobs in the URL and request', async () => {
+    const fetchMock = setupFetch((url) => {
+      const params = new URL(url).searchParams;
+      const page = Number(params.get('page'));
+      return okJson(jobsPage(page === 2 ? ['11'] : ['1'], page, 10, 15));
+    });
+    const { router } = renderSection('/?myJobs=true&user=alice&page=1&pageSize=10');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    fetchMock.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() => expect(screen.getByText('job-11')).toBeTruthy());
+    expect(
+      fetchMock.mock.calls.some(([url]) => {
+        const params = new URL(url as string).searchParams;
+        return (
+          params.get('myJobs') === 'true' &&
+          params.get('page') === '2' &&
+          params.get('user') === 'alice'
+        );
+      })
+    ).toBe(true);
+    expect(router.state.location.href).toContain('myJobs=true');
+    expect(router.state.location.search).toMatchObject({
+      page: 2,
+      myJobs: true,
+      user: 'alice',
+    });
+  });
+
+  test('clearing all filters also clears My Jobs', async () => {
+    const fetchMock = setupFetch((url) => {
+      const params = new URL(url).searchParams;
+      return params.get('myJobs') === 'true'
+        ? okJson(jobsPage([], 1, 20, 0))
+        : okJson(jobsPage(['1'], 1, 20, 1));
+    });
+    renderSection('/?myJobs=true');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('No jobs match the current filters.')).toBeTruthy());
+    fetchMock.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    expect(
+      fetchMock.mock.calls.some(([url]) => !new URL(url as string).searchParams.has('myJobs'))
+    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Remove My Jobs filter' })).toBeNull();
+  });
+
+  test('My Jobs transitions suppress previous placeholder rows', async () => {
+    let resolveMyJobs!: (response: Response) => void;
+    const myJobsGate = new Promise<Response>((resolve) => {
+      resolveMyJobs = resolve;
+    });
+    const fetchMock = setupFetch((url) =>
+      new URL(url).searchParams.get('myJobs') === 'true'
+        ? myJobsGate
+        : okJson(jobsPage(['1'], 1, 20, 1))
+    );
+    renderSection('/');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'My Jobs' }));
+
+    await waitFor(() => expect(screen.getByLabelText('Loading jobs')).toBeTruthy());
+    expect(screen.queryByText('job-1')).toBeNull();
+    expect(screen.queryByText('Updating results…')).toBeNull();
+
+    resolveMyJobs(okJson(jobsPage(['2'], 1, 20, 1)));
+    await waitFor(() => expect(screen.getByText('job-2')).toBeTruthy());
+    expect(screen.queryByText('job-1')).toBeNull();
+  });
+
+  test('page clamping ignores placeholder pagination metadata', async () => {
+    let resolvePageThree!: (response: Response) => void;
+    const pageThreeGate = new Promise<Response>((resolve) => {
+      resolvePageThree = resolve;
+    });
+    setupFetch((url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      if (page === 3) return pageThreeGate;
+      return okJson(jobsPage(['1'], 1, 10, 10));
+    });
+    const { router } = renderSection('/?page=1&pageSize=10');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    const navigation = router.navigate({ to: '/', search: { page: 3, pageSize: 10 } });
+    await waitFor(() => expect(screen.getByText('Updating results…')).toBeTruthy());
+    expect(router.state.location.search).toMatchObject({ page: 3 });
+
+    resolvePageThree(okJson(jobsPage(['21'], 3, 10, 30)));
+    await navigation;
+    await waitFor(() => expect(screen.getByText('job-21')).toBeTruthy());
+    expect(router.state.location.search).toMatchObject({ page: 3 });
+  });
+
+  test('queue remains usable when UI settings cannot be loaded', async () => {
+    setupFetch(
+      () => okJson(jobsPage(['1'], 1, 20, 1)),
+      () => Promise.reject(new TypeError('fetch failed'))
+    );
+    renderSection('/');
+
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'My Jobs' })).toBeNull();
+    expect(screen.getByLabelText('Filter value')).toBeTruthy();
+  });
+
+  test('bookmarked My Jobs on an unavailable deployment offers a way to remove it', async () => {
+    setupFetch(
+      (url) =>
+        new URL(url).searchParams.get('myJobs') === 'true'
+          ? Promise.resolve({
+              ok: false,
+              status: 400,
+              headers: {
+                get: (name: string) =>
+                  name.toLowerCase() === 'content-type' ? 'application/problem+json' : null,
+              },
+              json: () =>
+                Promise.resolve({
+                  code: 'BAD_REQUEST',
+                  status: 400,
+                  detail: 'My Jobs is not available on this deployment.',
+                }),
+            } as unknown as Response)
+          : okJson(jobsPage(['1'], 1, 20, 1)),
+      () => okJson(UI_SETTINGS_UNAVAILABLE_BODY)
+    );
+    renderSection('/?myJobs=true');
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(screen.getByText('My Jobs is unavailable')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'My Jobs' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear My Jobs filter' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Clear My Jobs filter' }));
+    await waitFor(() => expect(screen.getByText('job-1')).toBeTruthy());
+    expect(screen.queryByText('My Jobs is unavailable')).toBeNull();
   });
 
   test('page transition keeps previous rows without claiming the new page', async () => {

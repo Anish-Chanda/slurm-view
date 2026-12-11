@@ -1,13 +1,20 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import request from 'supertest';
+import YAML from 'yaml';
 import { CommandError } from '../../../src/server/adapters/slurm/command-runner.js';
 import { createApp } from '../../../src/server/app.js';
 import { JobsCache } from '../../../src/server/cache/jobs-cache.js';
+import {
+  initializeRuntimeConfig,
+  resetRuntimeConfigForTests,
+} from '../../../src/server/config/runtime-config.js';
 import type { SlurmRunFn } from '../../../src/server/adapters/slurm/context.js';
 import { formattedSqueue } from './formatted-squeue-fixture.js';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
+const DEFAULT_CONFIG_PATH = path.resolve(__dirname, '../../../config.d/default.yaml');
 
 function fixtureRun(): SlurmRunFn {
   const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'v45-jobs.json'), 'utf8')) as { jobs: Array<Record<string, unknown>> };
@@ -56,6 +63,89 @@ describe('GET /api/v1/jobs', () => {
     expect(first).not.toHaveProperty('N/A');
   });
 
+  test('filters by My Jobs using the resolved username', async () => {
+    const app = createApp({
+      jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }),
+      myJobsUsername: 'alice',
+    });
+
+    const res = await request(app).get('/api/v1/jobs').query({ myJobs: 'true' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.jobs.map((job: { id: string }) => job.id)).toEqual(['101']);
+    expect(res.body.pagination).toMatchObject({ page: 1, pageSize: 20, totalItems: 1, totalPages: 1 });
+  });
+
+  test('My Jobs composes with existing filters', async () => {
+    const app = createApp({
+      jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }),
+      myJobsUsername: 'alice',
+    });
+
+    const matching = await request(app)
+      .get('/api/v1/jobs')
+      .query({ myJobs: 'true', state: 'RUNNING', partition: 'debug' });
+    expect(matching.status).toBe(200);
+    expect(matching.body.jobs.map((job: { id: string }) => job.id)).toEqual(['101']);
+
+    const excludedByUser = await request(app)
+      .get('/api/v1/jobs')
+      .query({ myJobs: 'true', user: 'carol' });
+    expect(excludedByUser.status).toBe(200);
+    expect(excludedByUser.body.jobs).toEqual([]);
+  });
+
+  test('myJobs=false leaves the queue unfiltered', async () => {
+    const app = createApp({
+      jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }),
+    });
+    const res = await request(app).get('/api/v1/jobs').query({ myJobs: 'false' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.jobs).toHaveLength(3);
+  });
+
+  test('myJobs=true is rejected when My Jobs is unavailable', async () => {
+    const app = createApp({
+      jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }),
+    });
+    const res = await request(app).get('/api/v1/jobs').query({ myJobs: 'true' });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
+    expect(res.body).toMatchObject({
+      code: 'BAD_REQUEST',
+      status: 400,
+      detail: expect.stringContaining('My Jobs'),
+    });
+    expect(res.body.jobs).toBeUndefined();
+  });
+
+  test('myJobs=true is rejected when the feature is disabled even with a resolved username', async () => {
+    const tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'slurm-view-jobs-'));
+    try {
+      const config = YAML.parse(fs.readFileSync(DEFAULT_CONFIG_PATH, 'utf8')) as Record<string, any>;
+      config.ui.filters = { myJobs: { enabled: false } };
+      fs.writeFileSync(path.join(tempConfigDir, 'default.yaml'), YAML.stringify(config), 'utf8');
+
+      resetRuntimeConfigForTests();
+      initializeRuntimeConfig(tempConfigDir);
+
+      const app = createApp({
+        jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }),
+        myJobsUsername: 'alice',
+      });
+      const res = await request(app).get('/api/v1/jobs').query({ myJobs: 'true' });
+
+      expect(res.status).toBe(400);
+      expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
+      expect(res.body.detail).toContain('My Jobs');
+    } finally {
+      resetRuntimeConfigForTests();
+      fs.rmSync(tempConfigDir, { recursive: true, force: true });
+    }
+  });
+
   test('filters and pagination work over the snapshot', async () => {
     const app = createApp({ jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }) });
 
@@ -79,6 +169,10 @@ describe('GET /api/v1/jobs', () => {
     ['non-numeric page', { page: 'abc' }],
     ['unknown parameter', { frobnicate: '1' }],
     ['bad partition chars', { partition: 'a;b' }],
+    ['invalid myJobs', { myJobs: 'yes' }],
+    ['numeric myJobs', { myJobs: '1' }],
+    ['uppercase myJobs', { myJobs: 'TRUE' }],
+    ['empty myJobs', { myJobs: '' }],
   ])('invalid query (%s) becomes RFC 9457 Bad Request', async (_label, query) => {
     const app = createApp({ jobsCache: new JobsCache({ parser: 'v0.0.45', run: fixtureRun() }) });
     const res = await request(app).get('/api/v1/jobs').query(query);

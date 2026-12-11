@@ -22,6 +22,7 @@ import { CommandError } from '../adapters/slurm/command-runner.js';
 import { SlurmUpstreamError } from '../adapters/slurm/errors.js';
 import { isMissingJobSignal } from '../services/pending-analysis/missing-job.js';
 import { canonicalJobIdSchema } from '../validation/job-id.js';
+import { getRuntimeConfig } from '../config/runtime-config.js';
 import { toHttpError } from './errors.js';
 
 // Reject requests that include unknown query parameters.
@@ -33,6 +34,7 @@ const jobsQuerySchema = z.strictObject({
   account: z.string().max(64).optional(),
   state: z.enum(JOB_BASE_STATES).optional(),
   stateReason: z.string().max(128).optional(),
+  myJobs: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(JOBS_PAGE_DEFAULT),
   pageSize: z.coerce.number().int().min(1).max(JOBS_PAGE_SIZE_MAX).default(JOBS_PAGE_SIZE_DEFAULT),
 });
@@ -155,7 +157,15 @@ function toJobsFilter(query: JobsQuery): JobsFilter {
   return filter;
 }
 
-function createJobsHandler(jobsCache: JobsCache | undefined) {
+function isMyJobsAvailable(username: string | null | undefined): username is string {
+  return (
+    getRuntimeConfig().ui.filters.myJobs.enabled &&
+    typeof username === 'string' &&
+    username.length > 0
+  );
+}
+
+function createJobsHandler(jobsCache: JobsCache | undefined, myJobsUsername?: string | null) {
   return asyncHandler(async (req, res) => {
     if (!jobsCache) {
       throw new HttpError(
@@ -170,9 +180,16 @@ function createJobsHandler(jobsCache: JobsCache | undefined) {
         .join('; ');
       throw new HttpError(ProblemCode.BadRequest, `Invalid query parameters: ${detail}`);
     }
+    const filter = toJobsFilter(parsed.data);
+    if (parsed.data.myJobs === 'true') {
+      if (!isMyJobsAvailable(myJobsUsername)) {
+        throw new HttpError(ProblemCode.BadRequest, 'My Jobs is not available on this deployment.');
+      }
+      filter.userExact = myJobsUsername;
+    }
     try {
       const service = new JobsService(jobsCache);
-      const result = await service.listJobs(toJobsFilter(parsed.data), {
+      const result = await service.listJobs(filter, {
         page: parsed.data.page,
         pageSize: parsed.data.pageSize,
       });

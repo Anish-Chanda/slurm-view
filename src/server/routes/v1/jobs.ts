@@ -13,10 +13,11 @@ function createJobsRouter(
   run?: SeffRunFn,
   pendingAnalysis?: PendingAnalysisDeps | undefined,
   slurmContext?: SlurmContext | undefined,
-  arrayTasksCache?: ArrayTasksCache | undefined
+  arrayTasksCache?: ArrayTasksCache | undefined,
+  myJobsUsername?: string | null
 ): Router {
   const router = Router();
-  router.get('/', createJobsHandler(jobsCache));
+  router.get('/', createJobsHandler(jobsCache, myJobsUsername));
   router.get('/:id/efficiency', createEfficiencyHandler(jobsCache, run));
   router.get('/:id/pending-analysis', createPendingAnalysisHandler(pendingAnalysis));
   router.get('/:id/array', createJobArrayHandler(jobsCache, arrayTasksCache));
