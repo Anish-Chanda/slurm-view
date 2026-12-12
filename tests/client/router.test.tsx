@@ -251,7 +251,7 @@ describe('app router', () => {
       details: { '101': makeJob('101', 'job-101') },
     });
 
-    await waitFor(() => expect(screen.getByText('User: alice')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: alice')).toBeTruthy());
     await waitFor(() => expect(screen.getByRole('link', { name: '101' })).toBeTruthy());
     expect(screen.getByRole('button', { name: 'My Jobs' }).getAttribute('aria-pressed')).toBe(
       'true'
@@ -261,7 +261,7 @@ describe('app router', () => {
     await waitFor(() => expect(screen.getByText('Resources')).toBeTruthy());
 
     await user.click(screen.getByRole('link', { name: 'Back to jobs' }));
-    await waitFor(() => expect(screen.getByText('User: alice')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: alice')).toBeTruthy());
     expect(router.state.location.search).toMatchObject({
       user: 'alice', myJobs: true, preset: 'gpu', presetFields: 'partition', partition: 'gpu',
     });
@@ -301,7 +301,7 @@ describe('app router', () => {
       search: { page: 1, pageSize: 20, user: 'bob' },
     });
 
-    await waitFor(() => expect(screen.getByText('User: bob')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: bob')).toBeTruthy());
     expect(router.state.location.search).toMatchObject({ user: 'bob' });
     expect(screen.getByText('job-101')).toBeTruthy();
   });
@@ -311,13 +311,13 @@ describe('app router', () => {
 
     await waitFor(() => expect(screen.getByText('job-101')).toBeTruthy());
     await router.navigate({ to: '/', search: { page: 1, pageSize: 20, user: 'alice' } });
-    await waitFor(() => expect(screen.getByText('User: alice')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: alice')).toBeTruthy());
 
     router.history.back();
-    await waitFor(() => expect(screen.queryByText('User: alice')).toBeNull());
+    await waitFor(() => expect(screen.queryByTitle('User: alice')).toBeNull());
 
     router.history.forward();
-    await waitFor(() => expect(screen.getByText('User: alice')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: alice')).toBeTruthy());
   });
 
   test('rendering the table preloads no job details; intent warms one', async () => {

@@ -179,13 +179,13 @@ describe('JobsSection', () => {
 
     await user.type(input, 'partition:gpu name:train');
     await user.click(screen.getByRole('button', { name: 'Add Filters' }));
-    await screen.findByText('Name: train');
-    expect(within(group).getByText('Partition: gpu')).toBeTruthy();
+    await screen.findByTitle('Name: train');
+    expect(within(group).getByTitle('Partition: gpu')).toBeTruthy();
     expect(within(group).queryByText('Edited')).toBeNull();
 
     await user.type(input, 'partition:compute{Enter}');
-    await screen.findByText('Partition: compute');
-    expect(within(group).queryByText('Partition: compute')).toBeNull();
+    await screen.findByTitle('Partition: compute');
+    expect(within(group).queryByTitle('Partition: compute')).toBeNull();
     expect(within(group).getByText('Edited')).toBeTruthy();
     expect(gpu.getAttribute('aria-pressed')).toBe('true');
     expect(router.state.location.search).toMatchObject({ presetFields: 'account', partition: 'compute' });
@@ -207,10 +207,10 @@ describe('JobsSection', () => {
     expect(within(group).getByText('Edited')).toBeTruthy();
     input = screen.getByRole('combobox', { name: 'Filter value' });
     await user.type(input, 'partition:gpu{Enter}');
-    await screen.findByText('Partition: gpu');
-    expect(within(group).queryByText('Partition: gpu')).toBeNull();
+    await screen.findByTitle('Partition: gpu');
+    expect(within(group).queryByTitle('Partition: gpu')).toBeNull();
     await user.click(gpu);
-    expect(within(group).getByText('Partition: gpu')).toBeTruthy();
+    expect(within(group).getByTitle('Partition: gpu')).toBeTruthy();
     expect(within(group).queryByText('Edited')).toBeNull();
     expect(myJobs.getAttribute('aria-pressed')).toBe('false');
 
@@ -267,8 +267,8 @@ describe('JobsSection', () => {
 
     await act(async () => resolveSettings(settingsWithPresets([{ ...GPU_PRESET, label: 'Renamed GPU Jobs' }])));
     const group = await screen.findByRole('group', { name: 'Renamed GPU Jobs preset' });
-    expect(within(group).getByText('Account: lab')).toBeTruthy();
-    expect(within(group).getByText('Partition: gpu')).toBeTruthy();
+    expect(within(group).getByTitle('Account: lab')).toBeTruthy();
+    expect(within(group).getByTitle('Partition: gpu')).toBeTruthy();
     expect(within(group).queryByText('Edited')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -280,13 +280,13 @@ describe('JobsSection', () => {
     );
     const { router } = renderSection('/?page=2&preset=lab-gpu&presetFields=name,account,partition&partition=gpu&account=lab&name=train');
     const group = await screen.findByRole('group', { name: 'Lab GPU Jobs preset' });
-    expect(within(group).getByText('Account: lab')).toBeTruthy();
+    expect(within(group).getByTitle('Account: lab')).toBeTruthy();
     expect(within(group).getByText('Edited')).toBeTruthy();
-    expect(within(group).queryByText('Partition: gpu')).toBeNull();
-    expect(within(group).queryByText('Name: train')).toBeNull();
-    expect(screen.getByText('Partition: gpu')).toBeTruthy();
-    expect(screen.getByText('Name: train')).toBeTruthy();
-    expect(screen.queryByText('State: RUNNING')).toBeNull();
+    expect(within(group).queryByTitle('Partition: gpu')).toBeNull();
+    expect(within(group).queryByTitle('Name: train')).toBeNull();
+    expect(screen.getByTitle('Partition: gpu')).toBeTruthy();
+    expect(screen.getByTitle('Name: train')).toBeTruthy();
+    expect(screen.queryByTitle('State: RUNNING')).toBeNull();
     await waitFor(() => expect(router.state.location.search).toMatchObject({
       page: 2, preset: 'lab-gpu', presetFields: 'account', partition: 'gpu', account: 'lab', name: 'train',
     }));
@@ -303,8 +303,8 @@ describe('JobsSection', () => {
       page: 1, pageSize: 20, partition: 'gpu', account: 'lab',
     }));
     expect(screen.queryByRole('group', { name: 'Lab GPU Jobs preset' })).toBeNull();
-    expect(screen.getByText('Partition: gpu')).toBeTruthy();
-    expect(screen.getByText('Account: lab')).toBeTruthy();
+    expect(screen.getByTitle('Partition: gpu')).toBeTruthy();
+    expect(screen.getByTitle('Account: lab')).toBeTruthy();
   });
 
   test('explicit filter edits during loading and after settings failure preserve unaffected ownership', async () => {
@@ -407,7 +407,7 @@ describe('JobsSection', () => {
         ).toBe(true),
       { timeout: 5000 }
     );
-    await waitFor(() => expect(screen.getByText('User: bob')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTitle('User: bob')).toBeTruthy());
   });
 
   test('compound filters commit every pair at once', async () => {
@@ -524,7 +524,7 @@ describe('JobsSection', () => {
       'true'
     );
     expect(screen.getByRole('button', { name: 'Remove My Jobs filter' })).toBeTruthy();
-    expect(screen.getByText('User: alice')).toBeTruthy();
+    expect(screen.getByTitle('User: alice')).toBeTruthy();
 
     fetchMock.mockClear();
     await user.click(screen.getByRole('button', { name: 'My Jobs' }));

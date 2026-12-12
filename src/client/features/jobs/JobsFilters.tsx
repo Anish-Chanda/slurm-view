@@ -33,24 +33,35 @@ const FIELD_OPTIONS: Array<{ value: CanonicalKey; label: string }> = [
   { value: 'stateReason', label: 'State Reason' },
 ];
 
-function quickFilterClass(pressed: boolean): string {
+function quickFilterClass(pressed: boolean, edited = false): string {
   return `max-w-full wrap-anywhere rounded border px-3 py-1.5 text-sm font-medium transition-colors ${
     pressed
-      ? 'border-blue-600 bg-blue-500 text-white hover:bg-blue-600'
+      ? edited
+        ? 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
+        : 'border-blue-600 bg-blue-500 text-white hover:bg-blue-600'
       : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
   }`;
 }
 
-const REMOVE_CLASS = 'ml-2 shrink-0 font-bold text-red-500';
+const REMOVE_CLASS = 'inline-flex h-6 w-[22px] shrink-0 items-center justify-center rounded text-base leading-none text-slate-500 hover:bg-slate-200 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-blue-600';
 
-function FilterChip({ label, removeLabel, onRemove }: {
+function FilterChip({ label, value, removeLabel, onRemove }: {
   label: string;
+  value?: string;
   removeLabel: string;
   onRemove: () => void;
 }) {
+  const title = value === undefined ? label : `${label}: ${value}`;
   return (
-    <span className="flex min-w-0 max-w-full items-center rounded-full bg-gray-300 px-3 py-1 text-sm text-gray-700">
-      <span className="truncate" title={label}>{label}</span>
+    <span className="inline-flex min-h-8 min-w-0 max-w-full items-center gap-1 rounded-md border border-slate-200 bg-white py-0.5 pr-0.5 pl-2 text-xs leading-5 text-slate-700">
+      <span className="min-w-0 wrap-anywhere" title={title}>
+        {value === undefined ? <span className="font-medium">{label}</span> : (
+          <>
+            <span className="text-slate-500">{label}: </span>
+            <span className="font-medium">{value}</span>
+          </>
+        )}
+      </span>
       <button type="button" aria-label={removeLabel} className={REMOVE_CLASS} onClick={onRemove}>
         ×
       </button>
@@ -208,7 +219,8 @@ function JobsFilters({
     return (
       <FilterChip
         key={key}
-        label={`${FILTER_LABELS[key]}: ${filters[key]}`}
+        label={FILTER_LABELS[key]}
+        value={filters[key]}
         removeLabel={`Remove ${FILTER_LABELS[key]} filter`}
         onRemove={() => removeWithFocus(() => onFiltersChange({ ...filters, [key]: '' }))}
       />
@@ -240,7 +252,7 @@ function JobsFilters({
               key={preset.id}
               type="button"
               aria-pressed={activePreset?.id === preset.id}
-              className={quickFilterClass(activePreset?.id === preset.id)}
+              className={quickFilterClass(activePreset?.id === preset.id, activePreset?.edited)}
               title="Selecting this preset replaces the current filters."
               onClick={() => onPresetSelect(preset)}
             >
@@ -399,11 +411,11 @@ function JobsFilters({
             <div
               role="group"
               aria-label={`${activePreset.label} preset`}
-              className="flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded border border-gray-300 p-1"
+              className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5"
             >
-              <span className="flex min-w-0 max-w-full items-center px-1 text-sm font-medium text-gray-700">
-                <span className="truncate" title={activePreset.label}>{activePreset.label}</span>
-                {activePreset.edited ? <span className="ml-1 shrink-0 text-xs text-gray-500">Edited</span> : null}
+              <span className="flex min-h-8 min-w-0 max-w-full items-center gap-1 border-r border-blue-200 pr-1.5 pl-0.5 text-xs font-semibold text-slate-700">
+                <span className="min-w-0 wrap-anywhere" title={activePreset.label}>{activePreset.label}</span>
+                {activePreset.edited ? <span className="shrink-0 text-xs font-normal text-slate-500">Edited</span> : null}
                 <button
                   type="button"
                   aria-label={`Remove ${activePreset.label} preset`}
@@ -426,7 +438,7 @@ function JobsFilters({
           {activeFields.filter((key) => !activePreset?.fields.includes(key)).map(renderChip)}
           <button
             type="button"
-            className="rounded px-2 py-1 text-sm text-gray-700 underline-offset-2 hover:bg-gray-100 hover:underline"
+            className="rounded px-2 py-1 text-xs whitespace-nowrap text-slate-600 underline underline-offset-2 hover:text-red-700"
             onClick={() => removeWithFocus(onClear)}
           >
             Clear all
