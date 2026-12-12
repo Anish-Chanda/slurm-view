@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { EMPTY_FILTERS, JobsFilters } from '../../src/client/features/jobs/JobsFilters';
-import type { JobsFilterValues } from '../../src/client/features/jobs/JobsFilters';
+import { JobsFilters } from '../../src/client/features/jobs/JobsFilters';
+import { EMPTY_FILTERS } from '../../src/client/features/jobs/filter-presets';
+import type { JobsFilterValues } from '../../src/client/features/jobs/filter-presets';
 
 function renderFilters(
   onFiltersChange: jest.Mock = jest.fn(),
@@ -17,8 +18,12 @@ function renderFilters(
         partitionsUnavailable={false}
         partitionsStale={false}
         myJobsAvailable={options.myJobsAvailable ?? true}
+        presets={[]}
         onPartitionsRetry={() => {}}
         onFiltersChange={onFiltersChange}
+        onPresetSelect={() => {}}
+        onPresetRemove={() => {}}
+        onClear={() => {}}
       />
     ),
   };

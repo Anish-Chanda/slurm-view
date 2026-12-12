@@ -55,7 +55,10 @@ const UI_SETTINGS_BODY = {
     gpu: { showSecondaryLayer: true },
   },
   navbar: { enabled: true, title: 'Slurm View', color: '#1f2937' },
-  filters: { myJobs: { available: true } },
+  filters: {
+    myJobs: { available: true },
+    presets: [{ id: 'gpu', label: 'GPU Jobs', filters: { partition: 'gpu' } }],
+  },
 };
 
 const STATS_BODY = {
@@ -242,9 +245,9 @@ describe('app router', () => {
     expect(screen.getByText('job-101')).toBeTruthy();
   });
 
-  test('back from a job restores the queue search state including My Jobs', async () => {
+  test('back from a job restores preset ownership and My Jobs', async () => {
     const user = userEvent.setup();
-    const { router } = renderRouter(['/?myJobs=true&user=alice&page=1&pageSize=20'], {
+    const { router } = renderRouter(['/?preset=gpu&presetFields=partition&partition=gpu&myJobs=true&user=alice&page=1&pageSize=20'], {
       details: { '101': makeJob('101', 'job-101') },
     });
 
@@ -259,7 +262,10 @@ describe('app router', () => {
 
     await user.click(screen.getByRole('link', { name: 'Back to jobs' }));
     await waitFor(() => expect(screen.getByText('User: alice')).toBeTruthy());
-    expect(router.state.location.search).toMatchObject({ user: 'alice', myJobs: true });
+    expect(router.state.location.search).toMatchObject({
+      user: 'alice', myJobs: true, preset: 'gpu', presetFields: 'partition', partition: 'gpu',
+    });
+    expect(screen.getByRole('group', { name: 'GPU Jobs preset' })).toBeTruthy();
     expect(router.state.location.href).toContain('myJobs=true');
     expect(screen.getByRole('button', { name: 'My Jobs' }).getAttribute('aria-pressed')).toBe(
       'true'
