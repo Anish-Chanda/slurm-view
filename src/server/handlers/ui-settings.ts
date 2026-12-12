@@ -28,6 +28,7 @@ function toUiSettingsResponse(myJobsUsername: string | null = null): UiSettingsR
           myJobsUsername !== null &&
           myJobsUsername.length > 0,
       },
+      presets: config.ui.filters.presets,
     },
   };
 }

@@ -8,7 +8,6 @@ import {
   JOBS_PAGE_SIZE_MAX,
 } from '../../shared/api/v1/jobs.js';
 import type { JobDto, JobDetailsResponse, JobSummaryDto, JobsResponse, ArrayOverviewDto, ArrayTasksResponse } from '../../shared/api/v1/jobs.js';
-import { JOB_BASE_STATES } from '../models/job.js';
 import type { ArrayTasksCache } from '../cache/array-tasks-cache.js';
 import type { JobsCache } from '../cache/jobs-cache.js';
 import { getArrayTasks, summarizeLiveSiblings } from '../services/array-service.js';
@@ -22,18 +21,12 @@ import { CommandError } from '../adapters/slurm/command-runner.js';
 import { SlurmUpstreamError } from '../adapters/slurm/errors.js';
 import { isMissingJobSignal } from '../services/pending-analysis/missing-job.js';
 import { canonicalJobIdSchema } from '../validation/job-id.js';
+import { jobFilterCriteriaSchema } from '../validation/job-filters.js';
 import { getRuntimeConfig } from '../config/runtime-config.js';
 import { toHttpError } from './errors.js';
 
 // Reject requests that include unknown query parameters.
-const jobsQuerySchema = z.strictObject({
-  id: z.string().max(64).optional(),
-  partition: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
-  name: z.string().max(200).optional(),
-  user: z.string().max(64).optional(),
-  account: z.string().max(64).optional(),
-  state: z.enum(JOB_BASE_STATES).optional(),
-  stateReason: z.string().max(128).optional(),
+const jobsQuerySchema = jobFilterCriteriaSchema.extend({
   myJobs: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(JOBS_PAGE_DEFAULT),
   pageSize: z.coerce.number().int().min(1).max(JOBS_PAGE_SIZE_MAX).default(JOBS_PAGE_SIZE_DEFAULT),
