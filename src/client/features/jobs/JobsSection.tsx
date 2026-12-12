@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useTable } from '@tanstack/react-table';
 import { useCallback, useEffect, useMemo } from 'react';
+import type { JobFilterPreset } from '../../../shared/api/v1/ui-settings.ts';
 import { errorMessage } from '../../api/client.ts';
 import { fetchJobs } from '../../api/jobs.ts';
 import { fetchPartitions } from '../../api/partitions.ts';
@@ -12,11 +13,21 @@ import { EmptyState } from '../../components/EmptyState.tsx';
 import { ErrorPanel } from '../../components/ErrorPanel.tsx';
 import { RefreshWarning } from '../../components/RefreshWarning.tsx';
 import { columns, jobsTableFeatures } from './columns.tsx';
-import { EMPTY_FILTERS, JobsFilters, filtersEqual } from './JobsFilters.tsx';
-import type { JobsFilterValues } from './JobsFilters.tsx';
+import { JobsFilters } from './JobsFilters.tsx';
+import {
+  EMPTY_FILTERS,
+  applyPreset,
+  filtersEqual,
+  reconcilePreset,
+  removePreset,
+  updatePresetOwnership,
+} from './filter-presets.ts';
+import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
 import { JobsPagination } from './JobsPagination.tsx';
 import { JobsTable, JobsTableSkeleton } from './JobsTable.tsx';
 import { dashboardSearchParams, readDashboardSearch } from './jobs-search.ts';
+
+const NO_PRESETS: JobFilterPreset[] = [];
 
 function toQueryInput(filters: JobsFilterValues, page: number, pageSize: number): JobsListInput {
   return {
@@ -67,24 +78,19 @@ function MyJobsUnavailableNotice({ onRemove }: { onRemove: () => void }) {
 function JobsSection() {
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
-  const { filters, page, pageSize } = useMemo(() => readDashboardSearch(search), [search]);
+  const { filters, page, pageSize, activePreset: bookmarkedPreset } = useMemo(
+    () => readDashboardSearch(search), [search]
+  );
 
   const commitSearch = useCallback(
-    (nextFilters: JobsFilterValues, nextPage: number, nextPageSize: number) => {
+    (nextFilters: JobsFilterValues, nextPage: number, nextPageSize: number, preset?: ActivePreset) => {
       void navigate({
         to: '/',
-        search: dashboardSearchParams(nextFilters, nextPage, nextPageSize),
+        search: dashboardSearchParams(nextFilters, nextPage, nextPageSize, preset),
         replace: true,
       });
     },
     [navigate]
-  );
-
-  const handleFiltersChange = useCallback(
-    (next: JobsFilterValues) => {
-      commitSearch(next, 1, pageSize);
-    },
-    [commitSearch, pageSize]
   );
 
   const queryInput = useMemo(() => toQueryInput(filters, page, pageSize), [filters, page, pageSize]);
@@ -106,6 +112,37 @@ function JobsSection() {
   const myJobsAvailable = uiSettingsQuery.data?.filters?.myJobs?.available === true;
   const myJobsUnavailable =
     filters.myJobs && uiSettingsQuery.data !== undefined && !myJobsAvailable;
+  const presets = uiSettingsQuery.isSuccess
+    ? uiSettingsQuery.data.filters?.presets ?? NO_PRESETS
+    : undefined;
+  const activePreset = useMemo(
+    () => reconcilePreset(bookmarkedPreset, filters, presets),
+    [bookmarkedPreset, filters, presets]
+  );
+  const presetDefinition = presets?.find(({ id }) => id === activePreset?.id);
+  const presetGroup = presetDefinition && activePreset ? {
+    ...activePreset,
+    label: presetDefinition.label,
+    edited: activePreset.fields.length < Object.keys(presetDefinition.filters).length,
+  } : undefined;
+
+  function handleFiltersChange(next: JobsFilterValues) {
+    if (activePreset && filtersEqual(filters, next)) return;
+    commitSearch(next, 1, pageSize, updatePresetOwnership(activePreset, filters, next));
+  }
+
+  function handlePresetSelect(preset: JobFilterPreset) {
+    const selection = applyPreset(preset);
+    commitSearch(selection.filters, 1, pageSize, selection.activePreset);
+  }
+
+  function handlePresetRemove() {
+    if (activePreset) commitSearch(removePreset(filters, activePreset), 1, pageSize);
+  }
+
+  function clearFilters() {
+    commitSearch(EMPTY_FILTERS, 1, pageSize);
+  }
 
   const jobsQuery = useQuery({
     queryKey: jobsKeys.list(queryInput),
@@ -121,15 +158,18 @@ function JobsSection() {
 
   const totalPages = jobsQuery.data?.pagination.totalPages ?? 0;
   useEffect(() => {
-    if (
+    const shouldClamp =
       jobsQuery.data !== undefined &&
       jobsQuery.isPlaceholderData !== true &&
       totalPages > 0 &&
-      page > totalPages
-    ) {
-      commitSearch(filters, totalPages, pageSize);
+      page > totalPages;
+    if (shouldClamp || activePreset !== bookmarkedPreset) {
+      commitSearch(filters, shouldClamp ? totalPages : page, pageSize, activePreset);
     }
-  }, [jobsQuery.data, jobsQuery.isPlaceholderData, totalPages, page, filters, pageSize, commitSearch]);
+  }, [
+    jobsQuery.data, jobsQuery.isPlaceholderData, totalPages, page, filters, pageSize,
+    activePreset, bookmarkedPreset, commitSearch,
+  ]);
 
   const table = useTable({
     features: jobsTableFeatures,
@@ -143,9 +183,9 @@ function JobsSection() {
       const prev = { pageIndex: page - 1, pageSize };
       const next = typeof updater === 'function' ? updater(prev) : updater;
       if (next.pageSize !== prev.pageSize) {
-        commitSearch(filters, 1, next.pageSize);
+        commitSearch(filters, 1, next.pageSize, activePreset);
       } else if (next.pageIndex !== prev.pageIndex) {
-        commitSearch(filters, next.pageIndex + 1, pageSize);
+        commitSearch(filters, next.pageIndex + 1, pageSize, activePreset);
       }
     },
   });
@@ -155,21 +195,30 @@ function JobsSection() {
   const partitionsStale =
     partitionsQuery.data !== undefined && partitionsQuery.isError;
 
+  const filterBar = (
+    <JobsFilters
+      filters={filters}
+      partitions={partitionsQuery.data?.partitions ?? []}
+      partitionsUnavailable={partitionsUnavailable}
+      partitionsStale={partitionsStale}
+      myJobsAvailable={myJobsAvailable}
+      presets={presets ?? NO_PRESETS}
+      activePreset={presetGroup}
+      onPartitionsRetry={() => partitionsQuery.refetch()}
+      onFiltersChange={handleFiltersChange}
+      onPresetSelect={handlePresetSelect}
+      onPresetRemove={handlePresetRemove}
+      onClear={clearFilters}
+    />
+  );
+
   if (jobsQuery.data === undefined) {
     return (
       <section aria-label="Slurm job queue">
         <h2 id="job-queue" className="mb-6 scroll-mt-24 text-center text-2xl text-gray-800">
           Slurm Job Queue
         </h2>
-        <JobsFilters
-          filters={filters}
-          partitions={[]}
-          partitionsUnavailable={partitionsUnavailable}
-          partitionsStale={partitionsStale}
-          myJobsAvailable={myJobsAvailable}
-          onPartitionsRetry={() => partitionsQuery.refetch()}
-          onFiltersChange={handleFiltersChange}
-        />
+        {filterBar}
         {myJobsUnavailable ? (
           <MyJobsUnavailableNotice
             onRemove={() => handleFiltersChange({ ...filters, myJobs: false })}
@@ -194,15 +243,7 @@ function JobsSection() {
       <h2 id="job-queue" className="mb-6 scroll-mt-24 text-center text-2xl text-gray-800">
         Slurm Job Queue
       </h2>
-      <JobsFilters
-        filters={filters}
-        partitions={partitionsQuery.data?.partitions ?? []}
-        partitionsUnavailable={partitionsUnavailable}
-        partitionsStale={partitionsStale}
-        myJobsAvailable={myJobsAvailable}
-        onPartitionsRetry={() => partitionsQuery.refetch()}
-        onFiltersChange={handleFiltersChange}
-      />
+      {filterBar}
       {pagination.totalItems === 0 ? (
         <EmptyState
           message="No jobs match the current filters."
@@ -211,7 +252,7 @@ function JobsSection() {
               <button
                 type="button"
                 className="rounded bg-blue-500 px-3 py-1.5 text-white hover:bg-blue-600"
-                onClick={() => handleFiltersChange(EMPTY_FILTERS)}
+                onClick={clearFilters}
               >
                 Clear filters
               </button>

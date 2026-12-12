@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { JobState } from '../../../shared/api/v1/jobs.ts';
+import { JOB_FILTER_FIELDS } from '../../../shared/api/v1/ui-settings.ts';
+import type { JobFilterField as CanonicalKey, JobFilterPreset } from '../../../shared/api/v1/ui-settings.ts';
+import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
 import {
   getSuggestions,
   getWordAtCursor,
@@ -9,29 +11,7 @@ import {
   parseFilterInput,
   parseStateValue,
 } from './filter-syntax.ts';
-import type { CanonicalKey, FilterSuggestion } from './filter-syntax.ts';
-
-interface JobsFilterValues {
-  id: string;
-  partition: string;
-  name: string;
-  user: string;
-  account: string;
-  state: '' | JobState;
-  stateReason: string;
-  myJobs: boolean;
-}
-
-const EMPTY_FILTERS: JobsFilterValues = {
-  id: '',
-  partition: '',
-  name: '',
-  user: '',
-  account: '',
-  state: '',
-  stateReason: '',
-  myJobs: false,
-};
+import type { FilterSuggestion } from './filter-syntax.ts';
 
 const FILTER_LABELS: Record<CanonicalKey, string> = {
   id: 'Job ID',
@@ -43,16 +23,6 @@ const FILTER_LABELS: Record<CanonicalKey, string> = {
   stateReason: 'State reason',
 };
 
-const TEXT_FILTER_KEYS: CanonicalKey[] = [
-  'id',
-  'partition',
-  'name',
-  'user',
-  'account',
-  'state',
-  'stateReason',
-];
-
 const FIELD_OPTIONS: Array<{ value: CanonicalKey; label: string }> = [
   { value: 'id', label: 'Job ID' },
   { value: 'partition', label: 'Partition' },
@@ -63,17 +33,34 @@ const FIELD_OPTIONS: Array<{ value: CanonicalKey; label: string }> = [
   { value: 'stateReason', label: 'State Reason' },
 ];
 
-function filtersEqual(left: JobsFilterValues, right: JobsFilterValues): boolean {
+function quickFilterClass(pressed: boolean): string {
+  return `max-w-full wrap-anywhere rounded border px-3 py-1.5 text-sm font-medium transition-colors ${
+    pressed
+      ? 'border-blue-600 bg-blue-500 text-white hover:bg-blue-600'
+      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+  }`;
+}
+
+const REMOVE_CLASS = 'ml-2 shrink-0 font-bold text-red-500';
+
+function FilterChip({ label, removeLabel, onRemove }: {
+  label: string;
+  removeLabel: string;
+  onRemove: () => void;
+}) {
   return (
-    left.id === right.id &&
-    left.partition === right.partition &&
-    left.name === right.name &&
-    left.user === right.user &&
-    left.account === right.account &&
-    left.state === right.state &&
-    left.stateReason === right.stateReason &&
-    left.myJobs === right.myJobs
+    <span className="flex min-w-0 max-w-full items-center rounded-full bg-gray-300 px-3 py-1 text-sm text-gray-700">
+      <span className="truncate" title={label}>{label}</span>
+      <button type="button" aria-label={removeLabel} className={REMOVE_CLASS} onClick={onRemove}>
+        ×
+      </button>
+    </span>
   );
+}
+
+interface PresetGroup extends ActivePreset {
+  label: string;
+  edited: boolean;
 }
 
 interface JobsFiltersProps {
@@ -82,8 +69,13 @@ interface JobsFiltersProps {
   partitionsUnavailable: boolean;
   partitionsStale: boolean;
   myJobsAvailable: boolean;
+  presets: JobFilterPreset[];
+  activePreset?: PresetGroup | undefined;
   onPartitionsRetry: () => void;
   onFiltersChange: (filters: JobsFilterValues) => void;
+  onPresetSelect: (preset: JobFilterPreset) => void;
+  onPresetRemove: () => void;
+  onClear: () => void;
 }
 
 // Typing edits the draft; Enter or Apply commits it and triggers the request.
@@ -93,8 +85,13 @@ function JobsFilters({
   partitionsUnavailable,
   partitionsStale,
   myJobsAvailable,
+  presets,
+  activePreset,
   onPartitionsRetry,
   onFiltersChange,
+  onPresetSelect,
+  onPresetRemove,
+  onClear,
 }: JobsFiltersProps) {
   // Start with the Job ID field.
   const [field, setField] = useState<CanonicalKey>('id');
@@ -200,31 +197,56 @@ function JobsFilters({
     setHint(null);
   }
 
-  function removeFilter(key: CanonicalKey) {
-    onFiltersChange({ ...filters, [key]: '' });
+  function removeWithFocus(remove: () => void) {
+    remove();
+    inputRef.current?.focus();
+    setDropdownOpen(false);
+    setActiveIndex(-1);
   }
 
-  const activeEntries = TEXT_FILTER_KEYS.filter((key) => filters[key] !== '').map(
-    (key) => [key, filters[key]] as const,
-  );
+  function renderChip(key: CanonicalKey) {
+    return (
+      <FilterChip
+        key={key}
+        label={`${FILTER_LABELS[key]}: ${filters[key]}`}
+        removeLabel={`Remove ${FILTER_LABELS[key]} filter`}
+        onRemove={() => removeWithFocus(() => onFiltersChange({ ...filters, [key]: '' }))}
+      />
+    );
+  }
+
+  const activeFields = JOB_FILTER_FIELDS.filter((key) => filters[key] !== '');
   const compound = isCompoundFilterText(draft);
 
   return (
     <div className="mb-4">
-      {myJobsAvailable ? (
+      {myJobsAvailable || presets.length > 0 ? (
         <div className="mb-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-pressed={filters.myJobs}
-            className={`rounded border px-3 py-1.5 text-sm font-medium transition-colors ${
-              filters.myJobs
-                ? 'border-blue-600 bg-blue-500 text-white hover:bg-blue-600'
-                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-            }`}
-            onClick={() => onFiltersChange({ ...filters, myJobs: !filters.myJobs })}
-          >
-            My Jobs
-          </button>
+          {myJobsAvailable ? (
+            <button
+              type="button"
+              aria-pressed={filters.myJobs}
+              className={quickFilterClass(filters.myJobs)}
+              onClick={() => onFiltersChange({ ...filters, myJobs: !filters.myJobs })}
+            >
+              My Jobs
+            </button>
+          ) : null}
+          {myJobsAvailable && presets.length > 0 ? (
+            <span aria-hidden="true" className="my-1 border-l border-gray-300" />
+          ) : null}
+          {presets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={activePreset?.id === preset.id}
+              className={quickFilterClass(activePreset?.id === preset.id)}
+              title="Selecting this preset replaces the current filters."
+              onClick={() => onPresetSelect(preset)}
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
       ) : null}
       <form
@@ -252,7 +274,7 @@ function JobsFilters({
             </option>
           ))}
         </select>
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <input
             ref={inputRef}
             type="text"
@@ -371,43 +393,48 @@ function JobsFilters({
           Partition list may be out of date.
         </p>
       ) : null}
-      {filters.myJobs || activeEntries.length > 0 ? (
-        <div id="active-filters" className="mt-2 flex flex-wrap gap-2" aria-label="Active filters">
-          {filters.myJobs ? (
-            <span className="flex items-center rounded-full bg-gray-300 px-3 py-1 text-sm text-gray-700">
-              My Jobs
-              <button
-                type="button"
-                aria-label="Remove My Jobs filter"
-                className="ml-2 font-bold text-red-500"
-                onClick={() => onFiltersChange({ ...filters, myJobs: false })}
-              >
-                ×
-              </button>
-            </span>
-          ) : null}
-          {activeEntries.map(([key, value]) => (
-            <span
-              key={key}
-              className="flex items-center rounded-full bg-gray-300 px-3 py-1 text-sm text-gray-700"
+      {filters.myJobs || activeFields.length > 0 ? (
+        <div id="active-filters" className="mt-2 flex flex-wrap items-center gap-2" aria-label="Active filters">
+          {activePreset ? (
+            <div
+              role="group"
+              aria-label={`${activePreset.label} preset`}
+              className="flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded border border-gray-300 p-1"
             >
-              {FILTER_LABELS[key]}: {value}
-              <button
-                type="button"
-                aria-label={`Remove ${FILTER_LABELS[key]} filter`}
-                data-key={key}
-                className="ml-2 font-bold text-red-500"
-                onClick={() => removeFilter(key)}
-              >
-                ×
-              </button>
-            </span>
-          ))}
+              <span className="flex min-w-0 max-w-full items-center px-1 text-sm font-medium text-gray-700">
+                <span className="truncate" title={activePreset.label}>{activePreset.label}</span>
+                {activePreset.edited ? <span className="ml-1 shrink-0 text-xs text-gray-500">Edited</span> : null}
+                <button
+                  type="button"
+                  aria-label={`Remove ${activePreset.label} preset`}
+                  className={REMOVE_CLASS}
+                  onClick={() => removeWithFocus(onPresetRemove)}
+                >
+                  ×
+                </button>
+              </span>
+              {activePreset.fields.map(renderChip)}
+            </div>
+          ) : null}
+          {filters.myJobs ? (
+            <FilterChip
+              label="My Jobs"
+              removeLabel="Remove My Jobs filter"
+              onRemove={() => removeWithFocus(() => onFiltersChange({ ...filters, myJobs: false }))}
+            />
+          ) : null}
+          {activeFields.filter((key) => !activePreset?.fields.includes(key)).map(renderChip)}
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-sm text-gray-700 underline-offset-2 hover:bg-gray-100 hover:underline"
+            onClick={() => removeWithFocus(onClear)}
+          >
+            Clear all
+          </button>
         </div>
       ) : null}
     </div>
   );
 }
 
-export { EMPTY_FILTERS, JobsFilters, filtersEqual };
-export type { JobsFilterValues };
+export { JobsFilters };

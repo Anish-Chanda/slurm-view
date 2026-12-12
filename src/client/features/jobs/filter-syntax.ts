@@ -1,19 +1,7 @@
 import { JOB_STATES } from '../../../shared/api/v1/jobs.ts';
 import type { JobState } from '../../../shared/api/v1/jobs.ts';
-import type { JobsFilterValues } from './JobsFilters.tsx';
-
-// `id` is canonical; accept the legacy `jobid` spelling while typing.
-const CANONICAL_KEYS = [
-  'id',
-  'partition',
-  'name',
-  'user',
-  'account',
-  'state',
-  'stateReason',
-] as const;
-
-type CanonicalKey = (typeof CANONICAL_KEYS)[number];
+import type { JobFilterField as CanonicalKey } from '../../../shared/api/v1/ui-settings.ts';
+import type { JobsFilterValues } from './filter-presets.ts';
 
 const KEY_ALIASES: Record<string, CanonicalKey> = {
   id: 'id',
@@ -252,7 +240,6 @@ function insertSuggestion(
 }
 
 export {
-  CANONICAL_KEYS,
   KEY_SUGGESTIONS,
   STATE_REASON_SUGGESTIONS,
   getSuggestions,
@@ -264,4 +251,4 @@ export {
   parseStateValue,
   splitFilterTokens,
 };
-export type { CanonicalKey, FilterSuggestion, ParsedFilterInput };
+export type { FilterSuggestion, ParsedFilterInput };
