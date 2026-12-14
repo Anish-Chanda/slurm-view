@@ -34,6 +34,7 @@ describe('GET /api/v1/ui-settings', () => {
     });
     expect(res.body.filters).toEqual({
       myJobs: { available: false },
+      presets: [],
     });
     // The response omits thresholds, file paths, and config merge details.
     expect(JSON.stringify(res.body)).not.toContain('threshold');
@@ -47,14 +48,19 @@ describe('GET /api/v1/ui-settings', () => {
     expect(res.status).toBe(200);
     expect(res.body.filters).toEqual({
       myJobs: { available: true },
+      presets: [],
     });
   });
 
-  test('reports My Jobs unavailable when the feature is disabled', async () => {
+  test('returns configured presets in order even when My Jobs is disabled', async () => {
     const tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'slurm-view-ui-settings-'));
     try {
       const config = YAML.parse(fs.readFileSync(DEFAULT_CONFIG_PATH, 'utf8')) as Record<string, any>;
-      config.ui.filters = { myJobs: { enabled: false } };
+      const presets = [
+        { id: 'pending', label: 'Pending Resources', filters: { state: 'PENDING', stateReason: 'Resources' } },
+        { id: 'gpu', label: 'GPU Jobs', filters: { partition: 'gpu' } },
+      ];
+      config.ui.filters = { myJobs: { enabled: false }, presets };
       fs.writeFileSync(path.join(tempConfigDir, 'default.yaml'), YAML.stringify(config), 'utf8');
 
       resetRuntimeConfigForTests();
@@ -66,6 +72,7 @@ describe('GET /api/v1/ui-settings', () => {
       expect(res.status).toBe(200);
       expect(res.body.filters).toEqual({
         myJobs: { available: false },
+        presets,
       });
     } finally {
       resetRuntimeConfigForTests();

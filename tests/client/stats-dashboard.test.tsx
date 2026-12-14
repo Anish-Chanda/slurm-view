@@ -53,7 +53,7 @@ const UI_SETTINGS_BODY = {
     gpu: { showSecondaryLayer: true },
   },
   navbar: { enabled: true, title: 'Slurm View', color: '#e7000b' },
-  filters: { myJobs: { available: true } },
+  filters: { myJobs: { available: true }, presets: [] },
 };
 
 function statsForScope(partition: string | null) {

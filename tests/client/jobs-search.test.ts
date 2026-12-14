@@ -1,4 +1,4 @@
-import { EMPTY_FILTERS } from '../../src/client/features/jobs/JobsFilters';
+import { EMPTY_FILTERS } from '../../src/client/features/jobs/filter-presets';
 import {
   dashboardSearchParams,
   parseDashboardSearch,
@@ -68,6 +68,7 @@ describe('readDashboardSearch', () => {
   test('maps canonical search to filter state', () => {
     expect(readDashboardSearch({ page: 2, pageSize: 50, user: 'alice', state: 'RUNNING' })).toEqual({
       filters: { ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING' },
+      activePreset: undefined,
       page: 2,
       pageSize: 50,
     });
@@ -82,6 +83,22 @@ describe('readDashboardSearch', () => {
 });
 
 describe('dashboardSearchParams', () => {
+  test('round-trips explicitly owned fields in canonical order', () => {
+    const filters = { ...EMPTY_FILTERS, partition: 'gpu', account: 'lab', user: 'alice' };
+    const params = dashboardSearchParams(filters, 2, 50, {
+      id: 'lab-gpu', fields: ['account', 'partition', 'account', 'state'],
+    });
+
+    expect(params).toEqual({
+      page: 2, pageSize: 50, partition: 'gpu', account: 'lab', user: 'alice',
+      preset: 'lab-gpu', presetFields: 'partition,account',
+    });
+    expect(parseDashboardSearch(params)).toEqual(params);
+    expect(readDashboardSearch(params)).toEqual({
+      page: 2, pageSize: 50, filters, activePreset: { id: 'lab-gpu', fields: ['partition', 'account'] },
+    });
+  });
+
   test('round-trips through parseDashboardSearch', () => {
     const params = dashboardSearchParams(
       { ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING', myJobs: true },
@@ -98,4 +115,22 @@ describe('dashboardSearchParams', () => {
       pageSize: 20,
     });
   });
+});
+
+test('ignores malformed or inapplicable ownership without losing effective filters', () => {
+  const search = { partition: 'gpu', user: 'alice', myJobs: true };
+  expect(parseDashboardSearch({
+    ...search, preset: 'gpu', presetFields: 'user,partition,user,id,statereason,myJobs,unknown',
+  })).toEqual({
+    page: 1, pageSize: 20, ...search, preset: 'gpu', presetFields: 'partition,user',
+  });
+  for (const metadata of [
+    { preset: 'invalid id', presetFields: 'partition' },
+    { preset: ['gpu'], presetFields: 'partition' },
+    { preset: 'gpu', presetFields: ['partition'] },
+    { preset: 'gpu', presetFields: 'state,myJobs' },
+    { presetFields: 'partition' },
+  ]) {
+    expect(parseDashboardSearch({ ...search, ...metadata })).toEqual({ page: 1, pageSize: 20, ...search });
+  }
 });

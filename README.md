@@ -141,6 +141,49 @@ ui:
 
 When disabled, the My Jobs button is hidden and My Jobs requests are rejected.
 
+### Job filter presets
+
+Job filter presets are named collections of filters that provide quick access to commonly used job queue views. No presets are configured by default. Administrators can define site-wide presets in the installation's config.d/ directory, while users can define their own in ~/.local/slurm-view/config.d/.
+Example:
+
+```yaml
+ui:
+  filters:
+    presets:
+      - id: engineering
+        label: College of Engineering
+        filters:
+          account: engineering
+
+      - id: gpu-running
+        label: Running GPU Jobs
+        filters:
+          partition: gpu
+          state: RUNNING
+
+      - id: pending-resources
+        label: Waiting for Resources
+        filters:
+          state: PENDING
+          stateReason: Resources
+
+      - id: association-limits
+        label: Association Limits
+        filters:
+          state: PENDING
+          stateReason: AssocGrp*
+```
+
+| Field | Matching |
+| --- | --- |
+| `id` | Exact job ID |
+| `partition` | Case-insensitive exact match |
+| `name` | Case-insensitive substring or `*` wildcard |
+| `user` | Case-insensitive substring |
+| `account` | Case-insensitive substring |
+| `state` | Exact job state, such as `PENDING` |
+| `stateReason` | Case-insensitive substring or `*` wildcard |
+
 ## Compatibility
 
 Slurm View is currently designed for Open OnDemand installations where the application can invoke the local Slurm command-line tools.

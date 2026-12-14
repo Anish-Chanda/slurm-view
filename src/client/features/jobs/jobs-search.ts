@@ -1,23 +1,32 @@
 import { JOB_STATES, JOBS_PAGE_DEFAULT, JOBS_PAGE_SIZE_DEFAULT } from '../../../shared/api/v1/jobs.ts';
 import type { JobState } from '../../../shared/api/v1/jobs.ts';
-import type { JobsFilterValues } from './JobsFilters.tsx';
+import { JOB_FILTER_FIELDS, JOB_FILTER_PRESET_ID_PATTERN } from '../../../shared/api/v1/ui-settings.ts';
+import type { JobFilterCriteria } from '../../../shared/api/v1/ui-settings.ts';
+import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
 import { PAGE_SIZE_OPTIONS } from './JobsPagination.tsx';
 
 const PARTITION_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Canonical dashboard search uses numeric page values and non-empty filters.
 // Idempotent parsing prevents route revalidation loops.
-interface DashboardSearch {
+interface DashboardSearch extends JobFilterCriteria {
   page: number;
   pageSize: number;
-  id?: string;
-  partition?: string;
-  name?: string;
-  user?: string;
-  account?: string;
-  state?: JobState;
-  stateReason?: string;
   myJobs?: true;
+  preset?: string;
+  presetFields?: string;
+}
+
+function readPresetOwnership(
+  preset: unknown,
+  presetFields: unknown,
+  criteria: JobFilterCriteria | JobsFilterValues,
+): ActivePreset | undefined {
+  if (typeof preset !== 'string' || !JOB_FILTER_PRESET_ID_PATTERN.test(preset) ||
+      typeof presetFields !== 'string') return undefined;
+  const entries = new Set(presetFields.split(','));
+  const fields = JOB_FILTER_FIELDS.filter((field) => criteria[field]?.trim() && entries.has(field));
+  return fields.length > 0 ? { id: preset, fields } : undefined;
 }
 
 function readText(value: unknown, maxLength: number): string {
@@ -55,11 +64,17 @@ function parseDashboardSearch(search: Record<string, unknown>): DashboardSearch 
   const stateReason = readText(search.stateReason, 128);
   if (stateReason !== '') params.stateReason = stateReason;
   if (search.myJobs === true || search.myJobs === 'true') params.myJobs = true;
+  const activePreset = readPresetOwnership(search.preset, search.presetFields, params);
+  if (activePreset) {
+    params.preset = activePreset.id;
+    params.presetFields = activePreset.fields.join(',');
+  }
   return params;
 }
 
 function readDashboardSearch(search: DashboardSearch): {
   filters: JobsFilterValues;
+  activePreset: ActivePreset | undefined;
   page: number;
   pageSize: number;
 } {
@@ -74,6 +89,7 @@ function readDashboardSearch(search: DashboardSearch): {
       stateReason: search.stateReason ?? '',
       myJobs: search.myJobs === true,
     },
+    activePreset: readPresetOwnership(search.preset, search.presetFields, search),
     page: search.page,
     pageSize: search.pageSize,
   };
@@ -82,8 +98,10 @@ function readDashboardSearch(search: DashboardSearch): {
 function dashboardSearchParams(
   filters: JobsFilterValues,
   page: number,
-  pageSize: number
+  pageSize: number,
+  activePreset?: ActivePreset,
 ): DashboardSearch {
+  const ownership = readPresetOwnership(activePreset?.id, activePreset?.fields.join(','), filters);
   return {
     page,
     pageSize,
@@ -95,6 +113,7 @@ function dashboardSearchParams(
     ...(filters.state !== '' ? { state: filters.state } : {}),
     ...(filters.stateReason !== '' ? { stateReason: filters.stateReason } : {}),
     ...(filters.myJobs ? { myJobs: true as const } : {}),
+    ...(ownership ? { preset: ownership.id, presetFields: ownership.fields.join(',') } : {}),
   };
 }
 

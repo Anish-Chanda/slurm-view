@@ -48,7 +48,15 @@ export type {
   RuntimeMinuteOverviewLevelDto,
 } from './pending-analysis.js';
 export type { PartitionsResponse } from './partitions.js';
-export type { UiSettingsResponse, ChartViewPolicy, NavbarViewPolicy, MyJobsFilterViewPolicy } from './ui-settings.js';
+export type {
+  UiSettingsResponse,
+  ChartViewPolicy,
+  NavbarViewPolicy,
+  MyJobsFilterViewPolicy,
+  JobFilterCriteria,
+  JobFilterField,
+  JobFilterPreset,
+} from './ui-settings.js';
 export type {
   CpuStatsDto,
   GpuStatsDto,

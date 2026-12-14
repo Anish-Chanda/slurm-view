@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { JOB_FILTER_FIELDS, JOB_FILTER_PRESET_ID_PATTERN } from '../../shared/api/v1/ui-settings.js';
+import { jobFilterCriteriaSchema } from '../validation/job-filters.js';
 
 const SYSTEM_CONFIG_DIR_PATH = path.resolve(__dirname, '..', '..', '..', 'config.d');
 const USER_CONFIG_DIR_PATH = path.join(os.homedir(), '.local', 'slurm-view', 'config.d');
@@ -29,9 +31,45 @@ const myJobsFilterSchema = z.object({
     enabled: z.boolean().default(true)
 }).strict().default({ enabled: true });
 
+const presetCriteriaSchema = jobFilterCriteriaSchema.superRefine((criteria, ctx) => {
+    const fields = JOB_FILTER_FIELDS.filter((field) => criteria[field] !== undefined);
+    if (fields.length === 0) {
+        ctx.addIssue({ code: 'custom', message: 'at least one filter is required' });
+    }
+    for (const field of fields) {
+        if (criteria[field]?.trim() === '') {
+            ctx.addIssue({ code: 'custom', path: [field], message: 'filter value must not be blank' });
+        }
+    }
+}).overwrite((criteria) => ({
+    ...criteria,
+    ...Object.fromEntries(Object.entries(criteria).map(([field, value]) => [field, value?.trim()]))
+}));
+
+const presetsSchema = z.array(z.strictObject({
+    id: z.string().regex(JOB_FILTER_PRESET_ID_PATTERN),
+    label: z.string().trim().min(1).max(80),
+    filters: presetCriteriaSchema
+})).superRefine((presets, ctx) => {
+    const ids = new Set<string>();
+    const labels = new Set<string>();
+    presets.forEach(({ id, label }, index) => {
+        const comparableLabel = label.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (ids.has(id)) {
+            ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'duplicate preset ID' });
+        }
+        if (labels.has(comparableLabel)) {
+            ctx.addIssue({ code: 'custom', path: [index, 'label'], message: 'duplicate preset label' });
+        }
+        ids.add(id);
+        labels.add(comparableLabel);
+    });
+});
+
 const filtersSchema = z.object({
-    myJobs: myJobsFilterSchema
-}).strict().default({ myJobs: { enabled: true } });
+    myJobs: myJobsFilterSchema,
+    presets: presetsSchema.default([])
+}).strict().prefault({});
 
 const runtimeConfigSchema = z.object({
     stats: z.object({
@@ -89,7 +127,8 @@ const runtimeConfigPartialSchema = z.object({
         filters: z.object({
             myJobs: z.object({
                 enabled: z.boolean().optional()
-            }).strict().optional()
+            }).strict().optional(),
+            presets: presetsSchema.optional()
         }).strict().optional()
     }).strict().optional()
 }).strict();
