@@ -88,6 +88,98 @@ describe('parseSeffStdout', () => {
     expect(efficiency.cpu.efficiencyPercent).toBe(103.2);
   });
 
+  test('keeps legitimate zero measurements with valid nonzero denominators', () => {
+    const efficiency = parseSeffStdout(
+      'State: FAILED (exit code 1)\n' +
+        'CPU Utilized: 00:00:00\n' +
+        'CPU Efficiency: 0.00% of 01:00:00 core-walltime\n' +
+        'Job Wall-clock time: 00:00:00\n' +
+        'Memory Utilized: 0.00 MB\n' +
+        'Memory Efficiency: 0.00% of 2.00 GB (2.00 GB/node)\n'
+    );
+    expect(efficiency.cpu).toEqual({
+      efficiencyPercent: 0,
+      utilizedSeconds: 0,
+      allocatedCoreSeconds: 3600,
+    });
+    expect(efficiency.memory).toEqual({
+      efficiencyPercent: 0,
+      utilizedMiB: 0,
+      allocatedMiB: 2048,
+    });
+    expect(efficiency.wallClockSeconds).toBe(0);
+  });
+
+  test('treats zero denominators as unavailable while preserving utilization', () => {
+    const efficiency = parseSeffStdout(
+      'State: FAILED (exit code 1)\n' +
+        'CPU Utilized: 00:10:00\n' +
+        'CPU Efficiency: 0.00% of 00:00:00 core-walltime\n' +
+        'Job Wall-clock time: 00:00:00\n' +
+        'Memory Utilized: 0.00 MB\n' +
+        'Memory Efficiency: 0.00% of 0.00 MB (0.00 MB/node)\n'
+    );
+    expect(efficiency.cpu).toEqual({
+      efficiencyPercent: null,
+      utilizedSeconds: 600,
+      allocatedCoreSeconds: null,
+    });
+    expect(efficiency.memory).toEqual({
+      efficiencyPercent: null,
+      utilizedMiB: 0,
+      allocatedMiB: null,
+    });
+    expect(efficiency.wallClockSeconds).toBe(0);
+  });
+
+  test('keeps a valid denominator when only the percentage is malformed', () => {
+    const efficiency = parseSeffStdout(
+      'State: CANCELLED (exit code 0)\n' +
+        'CPU Efficiency: lots% of 01:00:00 core-walltime\n' +
+        'Memory Efficiency: 50.00% of 2.00 GB (1.00 GB/node)\n'
+    );
+    expect(efficiency.cpu).toEqual({
+      efficiencyPercent: null,
+      utilizedSeconds: null,
+      allocatedCoreSeconds: 3600,
+    });
+    expect(efficiency.memory.efficiencyPercent).toBe(50);
+  });
+
+  test('accepts estimated maximum memory utilization', () => {
+    const efficiency = parseSeffStdout(
+      'State: PREEMPTED (exit code 0)\n' +
+        'Memory Utilized: 39.10 GB (estimated maximum)\n'
+    );
+    expect(efficiency.memory.utilizedMiB).toBe(Math.round(39.1 * 1024));
+    expect(efficiency.cpu.efficiencyPercent).toBeNull();
+  });
+
+  test('rejects a terminal record with every measurement missing', () => {
+    expect(() => parseSeffStdout('State: NODE_FAIL (exit code 1)\n')).toThrow(
+      UpstreamInvalidError
+    );
+  });
+
+  test.each([
+    [
+      'running state',
+      'State: RUNNING\nCPU Efficiency: 10.00% of 01:00:00 core-walltime\n',
+    ],
+    [
+      'non-final warning',
+      'WARNING: Efficiency statistics can only be obtained after the job has ended as seff tool is based on the accounting database data.\n' +
+        'CPU Efficiency: 10.00% of 01:00:00 core-walltime\n',
+    ],
+    [
+      'misleading warning',
+      'WARNING: Efficiency statistics may be misleading while the job is running.\n' +
+        'Memory Efficiency: 50.00% of 2.00 GB\n',
+    ],
+  ])('rejects non-final accounting (%s)', (_label, stdout) => {
+    expect(() => parseSeffStdout(stdout)).toThrow(UpstreamInvalidError);
+  });
+
   test('keeps usable legs when one value is malformed', () => {    const efficiency = parseSeffStdout(
       'CPU Efficiency: lots% of soon core-walltime\nMemory Efficiency: 50.00% of 2.00 GB\n'
     );
@@ -139,6 +231,7 @@ describe('parseSeffMemoryToMiB', () => {
     ['terabytes', '1.50 TB', Math.round(1.5 * 1024 * 1024)],
     ['kilobytes', '512.00 KB', Math.round(512 / 1024)],
     ['case-insensitive', '39.10 gb', Math.round(39.1 * 1024)],
+    ['estimated maximum', '39.10 GB (estimated maximum)', Math.round(39.1 * 1024)],
   ])('%s', (_label, input, expected) => {
     expect(parseSeffMemoryToMiB(input)).toBe(expected);
   });

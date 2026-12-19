@@ -192,7 +192,7 @@ describe('formatted squeue command', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledWith(
       'squeue',
-      ['--noheader', '--array', '--states=R,PD,CD', `--Format=${SQUEUE_FORMAT}`],
+      ['--noheader', '--array', '--states=RUNNING,PENDING,COMPLETED,BOOT_FAIL,CANCELLED,DEADLINE,FAILED,NODE_FAIL,OUT_OF_MEMORY,PREEMPTED,TIMEOUT', `--Format=${SQUEUE_FORMAT}`],
       expect.objectContaining({ timeoutMs: 20_000, maxBufferBytes: 32 * 1024 * 1024,
         env: { SLURM_TIME_FORMAT: '%s' } })
     );

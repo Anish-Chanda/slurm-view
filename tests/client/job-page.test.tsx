@@ -15,8 +15,7 @@ import { jobsKeys } from '../../src/client/api/query-keys';
 import { createTestQueryClient } from './test-query-client';
 import { JobPage } from '../../src/client/features/job-details/JobPage';
 
-function makeJob(overrides: Partial<JobDto> = {}): JobDto {
-  return {
+function makeJob(overrides: Partial<JobDto> = {}): JobDto {  return {
     id: '101',
     jobId: '101',
     arrayJobId: null,
@@ -56,6 +55,13 @@ function makeJob(overrides: Partial<JobDto> = {}): JobDto {
     ...overrides,
   };
 }
+
+const NO_ALLOCATION = {
+  cpus: null,
+  memoryMiB: null,
+  nodes: null,
+  gpus: { total: 0, byType: {} },
+};
 
 const UI_SETTINGS_BODY = {
   charts: {
@@ -339,18 +345,125 @@ describe('JobPage states', () => {
     expect(screen.getByText('39.1 GiB peak / 64 GiB allocated')).toBeTruthy();
     expect(screen.queryByText(/of the allocated CPU time was used/)).toBeNull();
     expect(screen.queryByText(/reached .* of the allocation/)).toBeNull();
+    expect(
+      screen.queryByText('Accounting data may be incomplete because this job ended unsuccessfully.')
+    ).toBeNull();
     expect(screen.getByText('Exit code')).toBeTruthy();
   });
 
-  test('failed leads with the outcome, exit result, and batch host', async () => {
-    renderJobPage('104', {
+  test('failed leads with the outcome, exit result, resource usage, and incomplete-accounting note', async () => {
+    const { fetchMock } = renderJobPage('104', {
       job: makeJob({ id: '104', state: 'FAILED', exitCode: '1', endTime: '2026-09-12T15:00:00.000Z', batchHost: 'node01' }),
     });
 
     await waitFor(() => expect(screen.getByText(/Failed · exit code 1/)).toBeTruthy());
     expect(screen.getByText('Batch host')).toBeTruthy();
     expect(screen.getByText('node01')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Resource usage')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('88.16%')).toBeTruthy());
+    expect(screen.getByText('61.09%')).toBeTruthy();
+    expect(
+      screen.getByText('Accounting data may be incomplete because this job ended unsuccessfully.')
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => (url as string).includes('/jobs/104/efficiency'))).toBe(true);
+  });
+
+  test('incomplete unsuccessful efficiency renders available measurements and missing values', async () => {
+    renderJobPage('105', {
+      job: makeJob({ id: '105', state: 'TIMEOUT', startTime: '2026-09-12T14:20:00.000Z', endTime: '2026-09-12T18:00:00.000Z' }),
+      efficiency: {
+        cpu: { efficiencyPercent: null, utilizedSeconds: 600, allocatedCoreSeconds: null },
+        memory: { efficiencyPercent: null, utilizedMiB: 0, allocatedMiB: null },
+        wallClockSeconds: 0,
+        updatedAt: '2026-09-12T18:00:00.000Z',
+      },
+    });
+
+    await waitFor(() => expect(screen.getByText('Resource usage')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('10m used / — allocated')).toBeTruthy());
+    expect(screen.getByText('0 MiB peak / — allocated')).toBeTruthy();
+    expect(
+      screen.getByText('Accounting data may be incomplete because this job ended unsuccessfully.')
+    ).toBeTruthy();
+  });
+
+  test('a genuinely short-lived unsuccessful job still shows usage and the note', async () => {
+    const timestamp = '2026-09-12T14:20:00.000Z';
+    const { fetchMock } = renderJobPage('104', {
+      job: makeJob({
+        id: '104',
+        state: 'FAILED',
+        startTime: timestamp,
+        endTime: timestamp,
+        allocated: { cpus: 1, memoryMiB: 512, nodes: 1, gpus: { total: 0, byType: {} } },
+      }),
+    });
+
+    await waitFor(() => expect(screen.getByText('Resource usage')).toBeTruthy());
+    expect(
+      screen.getByText('Accounting data may be incomplete because this job ended unsuccessfully.')
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => (url as string).includes('/jobs/104/efficiency'))).toBe(true);
+  });
+
+  test.each([
+    ['requeuing', { state: 'FAILED' as const, stateFlags: ['REQUEUE_HOLD'], startTime: '2026-09-12T14:20:00.000Z' }],
+    ['completing', { state: 'FAILED' as const, stateFlags: ['COMPLETING'], startTime: '2026-09-12T14:20:00.000Z' }],
+    ['never-started', { state: 'FAILED' as const, startTime: null, endTime: null, allocated: NO_ALLOCATION }],
+    [
+      'cancelled before start',
+      {
+        state: 'CANCELLED' as const,
+        startTime: '2026-09-12T14:20:00.000Z',
+        endTime: '2026-09-12T14:20:00.000Z',
+        allocated: NO_ALLOCATION,
+      },
+    ],
+    [
+      'boot failure',
+      {
+        state: 'BOOT_FAIL' as const,
+        startTime: '2026-09-12T14:20:00.000Z',
+        endTime: '2026-09-12T15:20:00.000Z',
+      },
+    ],
+    [
+      'completed while completing',
+      {
+        state: 'COMPLETED' as const,
+        stateFlags: ['COMPLETING'],
+        endTime: '2026-09-12T15:20:00.000Z',
+      },
+    ],
+    [
+      'completed while requeuing',
+      {
+        state: 'COMPLETED' as const,
+        stateFlags: ['REQUEUED'],
+        endTime: '2026-09-12T15:20:00.000Z',
+      },
+    ],
+    [
+      'completed with a requeue flag',
+      {
+        state: 'COMPLETED' as const,
+        flags: ['REQUEUE_FED'],
+        endTime: '2026-09-12T15:20:00.000Z',
+      },
+    ],
+    ['pending', { state: 'PENDING' as const, startTime: null }],
+  ])('never fetches efficiency for a %s job', async (_label, overrides) => {
+    const { fetchMock, unmount } = renderJobPage('104', {
+      job: makeJob({ id: '104', ...overrides }),
+    });
+
+    await waitFor(() => expect(screen.getByText('Resources')).toBeTruthy());
+    expect(fetchMock.mock.calls.some(([url]) => (url as string).includes('/efficiency'))).toBe(false);
     expect(screen.queryByText('Resource usage')).toBeNull();
+    expect(
+      screen.queryByText('Accounting data may be incomplete because this job ended unsuccessfully.')
+    ).toBeNull();
+    unmount();
   });
 
   test('timeout outcomes use their own heading', async () => {
