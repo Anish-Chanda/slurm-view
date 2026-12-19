@@ -18,7 +18,7 @@ function createJobsRouter(
 ): Router {
   const router = Router();
   router.get('/', createJobsHandler(jobsCache, myJobsUsername));
-  router.get('/:id/efficiency', createEfficiencyHandler(jobsCache, run));
+  router.get('/:id/efficiency', createEfficiencyHandler(jobsCache, run, slurmContext));
   router.get('/:id/pending-analysis', createPendingAnalysisHandler(pendingAnalysis));
   router.get('/:id/array', createJobArrayHandler(jobsCache, arrayTasksCache));
   router.get('/:id', createJobDetailsHandler(slurmContext, jobsCache));

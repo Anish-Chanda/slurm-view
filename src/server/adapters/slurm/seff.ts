@@ -3,6 +3,8 @@ import type { CapturedCommandResult, RunCommandOptions } from './command-runner.
 import { CommandError } from './command-runner.js';
 import { UpstreamInvalidError } from './errors.js';
 import { canonicalJobIdSchema } from '../../validation/job-id.js';
+import { isTerminalJobState } from '../../models/job.js';
+import type { JobBaseState } from '../../models/job.js';
 import type { Efficiency } from '../../models/efficiency.js';
 
 const SEFF_COMMAND_TIMEOUT_MS = 15_000;
@@ -61,7 +63,9 @@ const SEFF_MEMORY_TO_MIB: Record<string, number> = {
 };
 
 function parseSeffMemoryToMiB(input: string): number | null {
-  const match = input.trim().match(/^(\d+(?:\.\d+)?)\s*([KMGTPE])B$/i);
+  const match = input.trim().match(
+    /^(\d+(?:\.\d+)?)\s*([KMGTPE])B(?:\s+\(estimated maximum\))?$/i
+  );
   if (!match) {
     return null;
   }
@@ -97,7 +101,8 @@ function splitSeffLine(line: string): { key: string; value: string } | null {
 }
 
 // Throw UpstreamInvalidError when stdout has no usable efficiency data,
-// including labels with no parseable value.
+// including labels with no parseable value, or when it describes a non-final
+// accounting record.
 function parseSeffStdout(stdout: string): Efficiency {
   const efficiency: Efficiency = {
     cpu: { efficiencyPercent: null, utilizedSeconds: null, allocatedCoreSeconds: null },
@@ -111,6 +116,19 @@ function parseSeffStdout(stdout: string): Efficiency {
       continue;
     }
     switch (parsed.key) {
+      case 'State': {
+        const token = parsed.value.match(/^([A-Za-z_]+)/)?.[1]?.toUpperCase() ?? '';
+        if (!token || !isTerminalJobState(token as JobBaseState)) {
+          throw new UpstreamInvalidError('seff returned a non-final accounting record');
+        }
+        break;
+      }
+      case 'WARNING': {
+        if (/efficiency statistics|after the job has ended/i.test(parsed.value)) {
+          throw new UpstreamInvalidError('seff returned a non-final accounting record');
+        }
+        break;
+      }
       case 'CPU Utilized': {
         efficiency.cpu.utilizedSeconds = parseElapsedToSeconds(parsed.value);
         break;
@@ -118,8 +136,13 @@ function parseSeffStdout(stdout: string): Efficiency {
       case 'CPU Efficiency': {
         const match = parsed.value.match(/^(\S+)%\s+of\s+(.+?)\s+core-walltime\s*$/);
         if (match) {
-          efficiency.cpu.efficiencyPercent = parseSeffPercent(match[1]!);
-          efficiency.cpu.allocatedCoreSeconds = parseElapsedToSeconds(match[2]!);
+          const percent = parseSeffPercent(match[1]!);
+          const allocated = parseElapsedToSeconds(match[2]!);
+          // A zero or unparseable core-walltime is not a valid denominator.
+          if (allocated !== null && allocated > 0) {
+            efficiency.cpu.efficiencyPercent = percent;
+            efficiency.cpu.allocatedCoreSeconds = allocated;
+          }
         }
         break;
       }
@@ -134,8 +157,13 @@ function parseSeffStdout(stdout: string): Efficiency {
       case 'Memory Efficiency': {
         const match = parsed.value.match(/^(\S+)%\s+of\s+(\S+(?:\s+[KMGTPE]B)?)(?:\s+\([^)]+\))?\s*$/i);
         if (match) {
-          efficiency.memory.efficiencyPercent = parseSeffPercent(match[1]!);
-          efficiency.memory.allocatedMiB = parseSeffMemoryToMiB(match[2]!);
+          const percent = parseSeffPercent(match[1]!);
+          const allocated = parseSeffMemoryToMiB(match[2]!);
+          // A zero or unparseable memory allocation is not a valid denominator.
+          if (allocated !== null && allocated > 0) {
+            efficiency.memory.efficiencyPercent = percent;
+            efficiency.memory.allocatedMiB = allocated;
+          }
         }
         break;
       }

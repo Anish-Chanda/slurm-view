@@ -1,4 +1,4 @@
-import { JOB_BASE_STATES } from '../../models/job.js';
+import { JOB_BASE_STATES, TERMINAL_JOB_STATES } from '../../models/job.js';
 import type { JobBaseState, AllocatedJobResources } from '../../models/job.js';
 import type { QueueJob } from '../../models/queue-job.js';
 import type { SlurmContext, SlurmRunFn } from './context.js';
@@ -42,6 +42,10 @@ const SQUEUE_FORMAT = JOB_FIELDS
 
 const JOB_BASE_STATE_SET: ReadonlySet<string> = new Set(JOB_BASE_STATES);
 type JobFieldKey = (typeof JOB_FIELDS)[number]['key'];
+
+// Keep running and pending jobs and include every recognized terminal state.
+// Slurm accepts full state names in squeue --states.
+const SQUEUE_STATES = ['RUNNING', 'PENDING', ...TERMINAL_JOB_STATES].join(',');
 const JOB_ID_PATTERN = /^[1-9]\d*$/;
 const ARRAY_ID_PATTERN = /^[1-9]\d*$/;
 const INTEGER_PATTERN = /^\d+$/;
@@ -226,7 +230,7 @@ async function fetchJobs(
   const run: SlurmRunFn = context.run ?? runCommand;
   const { stdout, stderr } = await run(
     'squeue',
-    ['--noheader', '--array', '--states=R,PD,CD', `--Format=${SQUEUE_FORMAT}`],
+    ['--noheader', '--array', `--states=${SQUEUE_STATES}`, `--Format=${SQUEUE_FORMAT}`],
     {
       timeoutMs: JOBS_COMMAND_TIMEOUT_MS,
       maxBufferBytes: JOBS_COMMAND_MAX_BUFFER_BYTES,
@@ -245,6 +249,7 @@ export {
   JOBS_COMMAND_TIMEOUT_MS,
   JOB_FIELDS,
   SQUEUE_FORMAT,
+  SQUEUE_STATES,
   fetchJobs,
   parseJobsStdout,
 };
