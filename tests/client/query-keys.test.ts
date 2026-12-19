@@ -5,10 +5,10 @@ import { jobDetailQueryOptions } from '../../src/client/api/job-details';
 
 describe('query keys', () => {
   test('jobs list key contains every server-side input and omits unset filters', () => {
-    const key = jobsKeys.list({ page: 2, pageSize: 20, user: 'bob' });
+    const key = jobsKeys.list({ page: 2, pageSize: 20, user: ['bob'] });
     expect(key[0]).toBe('jobs');
     expect(key[1]).toBe('list');
-    expect(key[2]).toMatchObject({ page: 2, pageSize: 20, user: 'bob' });
+    expect(key[2]).toMatchObject({ page: 2, pageSize: 20, user: ['bob'] });
     expect(key[2]).not.toHaveProperty('partition');
     expect(key[2]).not.toHaveProperty('state');
   });
@@ -18,7 +18,7 @@ describe('query keys', () => {
       jobsKeys.list({ page: 2, pageSize: 20 })
     );
     expect(jobsKeys.list({ page: 1, pageSize: 20 })).not.toEqual(
-      jobsKeys.list({ page: 1, pageSize: 20, state: 'RUNNING' })
+      jobsKeys.list({ page: 1, pageSize: 20, state: ['RUNNING'] })
     );
   });
 
@@ -29,6 +29,18 @@ describe('query keys', () => {
     expect(filtered).not.toEqual(unfiltered);
     expect(filtered[2]).toMatchObject({ myJobs: true });
     expect(unfiltered[2]).not.toHaveProperty('myJobs');
+  });
+
+  test('value order and equivalent duplicates do not create separate cache keys', () => {
+    const page = { page: 2, pageSize: 20 };
+    const filters = { partition: ['gpu-large', 'gpu'], user: ['bob', 'Alice'], name: ['TRAIN*'] };
+    expect(jobsKeys.list({ ...page, ...filters })).toEqual(jobsKeys.list({
+      ...page, partition: ['GPU', 'gpu-large', 'gpu'], user: ['alice', 'bob'], name: ['train*'], id: [],
+    }));
+    expect(jobsKeys.list({ ...page, id: ['100+1'] })).not.toEqual(jobsKeys.list({ ...page, id: ['100+2'] }));
+    expect(jobsKeys.list({ ...page, name: ['Ä*'] })).toEqual(jobsKeys.list({ ...page, name: ['ä*'] }));
+    expect(jobsKeys.list({ ...page, name: ['K*'] })).not.toEqual(jobsKeys.list({ ...page, name: ['K*'] }));
+    expect(filters.partition).toEqual(['gpu-large', 'gpu']);
   });
 
   test('stats key contains the partition, including null for cluster-wide', () => {

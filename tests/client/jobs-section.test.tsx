@@ -95,8 +95,8 @@ const UI_SETTINGS_UNAVAILABLE_BODY = {
   ...UI_SETTINGS_BODY,
   filters: { myJobs: { available: false }, presets: [] },
 };
-const GPU_PRESET = { id: 'lab-gpu', label: 'Lab GPU Jobs', filters: { partition: 'gpu', account: 'lab' } };
-const PENDING_PRESET = { id: 'pending', label: 'Pending Jobs', filters: { state: 'PENDING' } } as const;
+const GPU_PRESET: JobFilterPreset = { id: 'lab-gpu', label: 'Lab GPU Jobs', filters: { partition: ['gpu'], account: ['lab'] } };
+const PENDING_PRESET: JobFilterPreset = { id: 'pending', label: 'Pending Jobs', filters: { state: ['PENDING'] } };
 
 function settingsWithPresets(presets: JobFilterPreset[], myJobsAvailable = true) {
   return okJson({ ...UI_SETTINGS_BODY, filters: { myJobs: { available: myJobsAvailable }, presets } });
@@ -167,7 +167,7 @@ describe('JobsSection', () => {
     expect(gpu.getAttribute('aria-pressed')).toBe('true');
     expect(router.state.location.search).toEqual({
       page: 1, pageSize: 50, preset: 'lab-gpu', presetFields: 'partition,account',
-      partition: 'gpu', account: 'lab',
+      partition: ['gpu'], account: ['lab'],
     });
 
     let input = screen.getByRole('combobox', { name: 'Filter value' });
@@ -188,7 +188,7 @@ describe('JobsSection', () => {
     expect(within(group).queryByTitle('Partition: compute')).toBeNull();
     expect(within(group).getByText('Edited')).toBeTruthy();
     expect(gpu.getAttribute('aria-pressed')).toBe('true');
-    expect(router.state.location.search).toMatchObject({ presetFields: 'account', partition: 'compute' });
+    expect(router.state.location.search).toMatchObject({ presetFields: 'account', partition: ['gpu', 'compute'] });
 
     const myJobs = screen.getByRole('button', { name: 'My Jobs' });
     await user.click(myJobs);
@@ -198,7 +198,7 @@ describe('JobsSection', () => {
     expect(screen.queryByRole('listbox', { name: 'Filter suggestions' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Lab GPU Jobs preset' })).toBeNull();
     expect(router.state.location.search).toEqual({
-      page: 1, pageSize: 50, myJobs: true, user: 'xyz', name: 'train', partition: 'compute',
+      page: 1, pageSize: 50, myJobs: true, user: ['xyz'], name: ['train'], partition: ['gpu', 'compute'],
     });
 
     await user.click(gpu);
@@ -218,7 +218,7 @@ describe('JobsSection', () => {
     const pendingGroup = await screen.findByRole('group', { name: 'Pending Jobs preset' });
     expect(gpu.getAttribute('aria-pressed')).toBe('false');
     expect(router.state.location.search).toEqual({
-      page: 1, pageSize: 50, state: 'PENDING', preset: 'pending', presetFields: 'state',
+      page: 1, pageSize: 50, state: ['PENDING'], preset: 'pending', presetFields: 'state',
     });
     await user.click(within(pendingGroup).getByRole('button', { name: 'Remove State filter' }));
     expect(screen.queryByRole('group', { name: 'Pending Jobs preset' })).toBeNull();
@@ -233,12 +233,13 @@ describe('JobsSection', () => {
       .toBe(true);
   });
 
-  test('applying a preset to identical manual criteria uses the same query and sends no new request', async () => {
+  test('applying an equivalent multi-value preset keeps the page and reuses the query', async () => {
+    const presetDefinition = { ...GPU_PRESET, filters: { partition: ['gpu', 'gpu-large'], account: ['lab'] } };
     const fetchMock = setupFetch(
-      () => okJson(jobsPage(['101'], 1, 20, 1)),
-      () => settingsWithPresets([GPU_PRESET], false),
+      () => okJson(jobsPage(['101'], 2, 20, 80)),
+      () => settingsWithPresets([presetDefinition], false),
     );
-    const { client } = renderSection('/?partition=gpu&account=lab');
+    const { client, router } = renderSection('/?page=2&partition=GPU-large&partition=gpu&account=lab');
     await screen.findByText('job-101');
     const preset = await screen.findByRole('button', { name: 'Lab GPU Jobs' });
     expect(screen.queryByRole('button', { name: 'My Jobs' })).toBeNull();
@@ -249,8 +250,27 @@ describe('JobsSection', () => {
     await userEvent.setup().click(preset);
 
     await screen.findByRole('group', { name: 'Lab GPU Jobs preset' });
+    expect(router.state.location.search).toMatchObject({ page: 2, partition: ['gpu', 'gpu-large'] });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(client.getQueryCache().findAll({ queryKey: jobsKeys.all })).toEqual(queries);
+  });
+
+  test('removing one preset value detaches the entire field and leaves its remaining values after removing the preset', async () => {
+    const preset = { ...GPU_PRESET, filters: { partition: ['gpu', 'gpu-large'], account: ['lab'] } };
+    setupFetch(() => okJson(jobsPage(['101'], 1, 20, 1)), () => settingsWithPresets([preset]));
+    const { router } = renderSection('/');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Lab GPU Jobs' }));
+    const group = await screen.findByRole('group', { name: 'Lab GPU Jobs preset' });
+    await user.click(within(group).getByRole('button', { name: 'Remove Partition filter value gpu-large' }));
+    expect(within(group).queryByTitle('Partition: gpu')).toBeNull();
+    expect(within(group).getByText('Edited')).toBeTruthy();
+    expect(router.state.location.search).toMatchObject({ presetFields: 'account', partition: ['gpu'] });
+
+    await user.click(within(group).getByRole('button', { name: 'Remove Lab GPU Jobs preset' }));
+    expect(router.state.location.search).toEqual({ page: 1, pageSize: 20, partition: ['gpu'] });
+    expect(screen.getByRole('button', { name: 'Remove Partition filter' })).toBeTruthy();
   });
 
   test('requests bookmarked values immediately and restores grouping when settings arrive', async () => {
@@ -276,7 +296,7 @@ describe('JobsSection', () => {
   test('reconciles changed, added, and removed criteria while preserving bookmark values', async () => {
     const fetchMock = setupFetch(
       () => okJson(jobsPage(['101'], 2, 20, 80)),
-      () => settingsWithPresets([{ ...GPU_PRESET, filters: { partition: 'compute', account: 'lab', state: 'RUNNING' } }]),
+      () => settingsWithPresets([{ ...GPU_PRESET, filters: { partition: ['compute'], account: ['lab'], state: ['RUNNING'] } }]),
     );
     const { router } = renderSection('/?page=2&preset=lab-gpu&presetFields=name,account,partition&partition=gpu&account=lab&name=train');
     const group = await screen.findByRole('group', { name: 'Lab GPU Jobs preset' });
@@ -288,19 +308,19 @@ describe('JobsSection', () => {
     expect(screen.getByTitle('Name: train')).toBeTruthy();
     expect(screen.queryByTitle('State: RUNNING')).toBeNull();
     await waitFor(() => expect(router.state.location.search).toMatchObject({
-      page: 2, preset: 'lab-gpu', presetFields: 'account', partition: 'gpu', account: 'lab', name: 'train',
+      page: 2, preset: 'lab-gpu', presetFields: 'account', partition: ['gpu'], account: ['lab'], name: ['train'],
     }));
     expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/jobs'))).toHaveLength(1);
   });
 
   test.each([
     ['deleted', []],
-    ['no matching owned criteria', [{ ...GPU_PRESET, filters: { partition: 'compute' } }]],
+    ['no matching owned criteria', [{ ...GPU_PRESET, filters: { partition: ['compute'] } }]],
   ])('preserves bookmarked values when the preset has %s', async (_, presets) => {
     setupFetch(() => okJson(jobsPage(['101'], 1, 20, 1)), () => settingsWithPresets(presets));
     const { router } = renderSection('/?preset=lab-gpu&presetFields=partition&partition=gpu&account=lab');
     await waitFor(() => expect(router.state.location.search).toEqual({
-      page: 1, pageSize: 20, partition: 'gpu', account: 'lab',
+      page: 1, pageSize: 20, partition: ['gpu'], account: ['lab'],
     }));
     expect(screen.queryByRole('group', { name: 'Lab GPU Jobs preset' })).toBeNull();
     expect(screen.getByTitle('Partition: gpu')).toBeTruthy();
@@ -320,16 +340,16 @@ describe('JobsSection', () => {
     const input = screen.getByRole('combobox', { name: 'Filter value' });
     await user.type(input, 'partition:compute{Enter}');
     expect(router.state.location.search).toMatchObject({
-      preset: 'lab-gpu', presetFields: 'account', partition: 'compute', account: 'lab',
+      preset: 'lab-gpu', presetFields: 'account', partition: ['gpu', 'compute'], account: ['lab'],
     });
 
     await act(async () => rejectSettings(new Error('UI settings unavailable')));
     await waitFor(() => expect(client.getQueryState(uiSettingsKeys.detail)?.status).toBe('error'));
     await user.type(input, 'user:alice{Enter}');
-    expect(router.state.location.search).toMatchObject({ preset: 'lab-gpu', presetFields: 'account', user: 'alice' });
+    expect(router.state.location.search).toMatchObject({ preset: 'lab-gpu', presetFields: 'account', user: ['alice'] });
     expect(screen.queryByRole('group', { name: 'Lab GPU Jobs preset' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Remove Account filter' }));
-    expect(router.state.location.search).toEqual({ page: 1, pageSize: 20, partition: 'compute', user: 'alice' });
+    expect(router.state.location.search).toEqual({ page: 1, pageSize: 20, partition: ['gpu', 'compute'], user: ['alice'] });
   });
 
   test('long job names truncate visually with the full value in title', async () => {
@@ -410,28 +430,64 @@ describe('JobsSection', () => {
     await waitFor(() => expect(screen.getByTitle('User: bob')).toBeTruthy());
   });
 
-  test('compound filters commit every pair at once', async () => {
+  test('compound filters commit every pair at once as repeated API parameters', async () => {
     const fetchMock = setupFetch(() => okJson(jobsPage(['9'], 1, 20, 1)));
     renderSection('/');
     const user = userEvent.setup();
 
     await waitFor(() => expect(screen.getByText('job-9')).toBeTruthy());
     fetchMock.mockClear();
-    await user.type(screen.getByLabelText('Filter value'), 'user:alice state:RUNNING');
+    await user.type(screen.getByLabelText('Filter value'), 'user:alice user:bob state:RUNNING state:PENDING name:"train + test"');
     await user.keyboard('{Enter}');
 
-    await waitFor(
-      () =>
-        expect(
-          fetchMock.mock.calls.some(
-            ([url]) =>
-              (url as string).includes('user=alice') &&
-              (url as string).includes('state=RUNNING') &&
-              (url as string).includes('page=1')
-          )
-        ).toBe(true),
-      { timeout: 5000 }
-    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const params = new URL(fetchMock.mock.calls[0][0]).searchParams;
+    expect(params.getAll('user')).toEqual(['alice', 'bob']);
+    expect(params.getAll('state')).toEqual(['RUNNING', 'PENDING']);
+    expect(params.getAll('name')).toEqual(['train + test']);
+    expect(params.get('page')).toBe('1');
+  });
+
+  test('duplicates preserve pagination, while adding and removing individual values resets it', async () => {
+    const fetchMock = setupFetch((url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      return okJson(jobsPage([String(page)], page, 20, 80));
+    });
+    const { router } = renderSection('/?page=2&user=alice');
+    await screen.findByText('job-2');
+    const user = userEvent.setup();
+    const input = screen.getByRole('combobox', { name: 'Filter value' });
+    await user.selectOptions(screen.getByLabelText('Filter field'), 'user');
+    fetchMock.mockClear();
+
+    await user.type(input, 'ALICE{Enter}');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(router.state.location.search.page).toBe(2);
+
+    await user.type(input, 'bob{Enter}');
+    await screen.findByText('job-1');
+    expect(router.state.location.search).toMatchObject({ page: 1, user: ['alice', 'bob'] });
+    const first = screen.getByRole('button', { name: 'Remove User filter value alice' });
+    const second = screen.getByRole('button', { name: 'Remove User filter value bob' });
+    const chip = first.parentElement!.parentElement!;
+    expect(chip.contains(second)).toBe(true);
+    expect(within(chip).getAllByText('User:')).toHaveLength(1);
+    expect(within(chip).getByText('OR')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('job-2');
+    expect(router.state.location.search).toMatchObject({ page: 2, user: ['alice', 'bob'] });
+    expect(new URL(fetchMock.mock.calls.at(-1)![0]).searchParams.getAll('user')).toEqual(['alice', 'bob']);
+
+    second.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(input);
+    expect(router.state.location.search).toMatchObject({ page: 1, user: ['alice'] });
+    expect(screen.queryByText('OR')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Remove User filter' }));
+    expect(router.state.location.search).toEqual({ page: 1, pageSize: 20 });
+    expect(screen.queryByTitle('User: alice')).toBeNull();
   });
 
   test('invalid colon input shows a hint and commits nothing', async () => {
@@ -608,14 +664,14 @@ describe('JobsSection', () => {
     expect(router.state.location.search).toMatchObject({
       page: 2,
       myJobs: true,
-      user: 'alice',
+      user: ['alice'],
       preset: 'lab-gpu',
       presetFields: 'partition',
-      partition: 'gpu',
+      partition: ['gpu'],
     });
     await user.selectOptions(screen.getByLabelText('Jobs per page:'), '50');
     await waitFor(() => expect(router.state.location.search).toMatchObject({
-      page: 1, pageSize: 50, preset: 'lab-gpu', presetFields: 'partition', partition: 'gpu', myJobs: true,
+      page: 1, pageSize: 50, preset: 'lab-gpu', presetFields: 'partition', partition: ['gpu'], myJobs: true,
     }));
     expect(screen.getByRole('group', { name: 'Lab GPU Jobs preset' })).toBeTruthy();
   });

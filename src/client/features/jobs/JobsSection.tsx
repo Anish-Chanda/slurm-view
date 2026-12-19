@@ -29,21 +29,6 @@ import { dashboardSearchParams, readDashboardSearch } from './jobs-search.ts';
 
 const NO_PRESETS: JobFilterPreset[] = [];
 
-function toQueryInput(filters: JobsFilterValues, page: number, pageSize: number): JobsListInput {
-  return {
-    page,
-    pageSize,
-    ...(filters.id !== '' ? { id: filters.id } : {}),
-    ...(filters.partition !== '' ? { partition: filters.partition } : {}),
-    ...(filters.name !== '' ? { name: filters.name } : {}),
-    ...(filters.user !== '' ? { user: filters.user } : {}),
-    ...(filters.account !== '' ? { account: filters.account } : {}),
-    ...(filters.state !== '' ? { state: filters.state } : {}),
-    ...(filters.stateReason !== '' ? { stateReason: filters.stateReason } : {}),
-    ...(filters.myJobs ? { myJobs: true } : {}),
-  };
-}
-
 function queryUsesMyJobs(queryKey: readonly unknown[] | undefined): boolean {
   const input = queryKey?.[2];
   return (
@@ -93,7 +78,7 @@ function JobsSection() {
     [navigate]
   );
 
-  const queryInput = useMemo(() => toQueryInput(filters, page, pageSize), [filters, page, pageSize]);
+  const queryInput: JobsListInput = { ...filters, page, pageSize };
 
   const partitionsQuery = useQuery({
     queryKey: partitionKeys.list,
@@ -127,13 +112,14 @@ function JobsSection() {
   } : undefined;
 
   function handleFiltersChange(next: JobsFilterValues) {
-    if (activePreset && filtersEqual(filters, next)) return;
-    commitSearch(next, 1, pageSize, updatePresetOwnership(activePreset, filters, next));
+    const validated = readDashboardSearch(dashboardSearchParams(next, page, pageSize)).filters;
+    if (filtersEqual(filters, validated)) return;
+    commitSearch(validated, 1, pageSize, updatePresetOwnership(activePreset, filters, validated));
   }
 
   function handlePresetSelect(preset: JobFilterPreset) {
     const selection = applyPreset(preset);
-    commitSearch(selection.filters, 1, pageSize, selection.activePreset);
+    commitSearch(selection.filters, filtersEqual(filters, selection.filters) ? page : 1, pageSize, selection.activePreset);
   }
 
   function handlePresetRemove() {

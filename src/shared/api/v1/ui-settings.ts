@@ -1,12 +1,6 @@
-import type { JobState } from './jobs.js';
+import type { JobFilterCriteria } from './job-filters.js';
 
-export const JOB_FILTER_FIELDS = ['id', 'partition', 'name', 'user', 'account', 'state', 'stateReason'] as const;
 export const JOB_FILTER_PRESET_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
-export type JobFilterField = (typeof JOB_FILTER_FIELDS)[number];
-export type JobFilterCriteria = Partial<Record<Exclude<JobFilterField, 'state'>, string> & {
-  state: JobState;
-}>;
 
 export interface JobFilterPreset {
   id: string;

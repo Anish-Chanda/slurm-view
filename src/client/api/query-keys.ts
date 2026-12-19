@@ -1,34 +1,27 @@
 import { JOBS_PAGE_DEFAULT, JOBS_PAGE_SIZE_DEFAULT } from '../../shared/api/v1/jobs.ts';
-import type { JobState } from '../../shared/api/v1/jobs.ts';
+import { JOB_FILTER_FIELDS, sortedFilterValueKeys } from '../../shared/api/v1/job-filters.ts';
+import type { JobFilterCriteria, JobFilterField } from '../../shared/api/v1/job-filters.ts';
 
-interface JobsListInput {
+interface JobsListInput extends JobFilterCriteria {
   page: number;
   pageSize: number;
-  id?: string;
-  partition?: string;
-  name?: string;
-  user?: string;
-  account?: string;
-  state?: JobState;
-  stateReason?: string;
   myJobs?: boolean;
 }
 
 function jobsListKey(input: JobsListInput): readonly unknown[] {
-  const { page, pageSize, id, partition, name, user, account, state, stateReason, myJobs } = input;
+  const { page, pageSize, myJobs } = input;
+  const criteria: Partial<Record<JobFilterField, string[]>> = {};
+  for (const field of JOB_FILTER_FIELDS) {
+    const values = sortedFilterValueKeys(field, input[field]);
+    if (values.length > 0) criteria[field] = values;
+  }
   return [
     'jobs',
     'list',
     {
       page,
       pageSize,
-      ...(id !== undefined ? { id } : {}),
-      ...(partition !== undefined ? { partition } : {}),
-      ...(name !== undefined ? { name } : {}),
-      ...(user !== undefined ? { user } : {}),
-      ...(account !== undefined ? { account } : {}),
-      ...(state !== undefined ? { state } : {}),
-      ...(stateReason !== undefined ? { stateReason } : {}),
+      ...criteria,
       ...(myJobs === true ? { myJobs } : {}),
     },
   ];

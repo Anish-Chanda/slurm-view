@@ -21,12 +21,12 @@ import { CommandError } from '../adapters/slurm/command-runner.js';
 import { SlurmUpstreamError } from '../adapters/slurm/errors.js';
 import { isMissingJobSignal } from '../services/pending-analysis/missing-job.js';
 import { canonicalJobIdSchema } from '../validation/job-id.js';
-import { jobFilterQueryCriteriaSchema } from '../validation/job-filters.js';
+import { jobFilterCriteriaSchema } from '../validation/job-filters.js';
 import { getRuntimeConfig } from '../config/runtime-config.js';
 import { toHttpError } from './errors.js';
 
 // Reject requests that include unknown query parameters.
-const jobsQuerySchema = jobFilterQueryCriteriaSchema.extend({
+const jobsQuerySchema = jobFilterCriteriaSchema.extend({
   myJobs: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(JOBS_PAGE_DEFAULT),
   pageSize: z.coerce.number().int().min(1).max(JOBS_PAGE_SIZE_MAX).default(JOBS_PAGE_SIZE_DEFAULT),

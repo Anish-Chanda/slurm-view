@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { JOB_FILTER_FIELDS } from '../../../shared/api/v1/ui-settings.ts';
-import type { JobFilterField as CanonicalKey, JobFilterPreset } from '../../../shared/api/v1/ui-settings.ts';
+import { JOB_FILTER_FIELDS } from '../../../shared/api/v1/job-filters.ts';
+import type { JobFilterField as CanonicalKey } from '../../../shared/api/v1/job-filters.ts';
+import type { JobFilterPreset } from '../../../shared/api/v1/ui-settings.ts';
+import { appendFilterValues } from './filter-presets.ts';
 import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
 import {
   getSuggestions,
@@ -45,26 +47,30 @@ function quickFilterClass(pressed: boolean, edited = false): string {
 
 const REMOVE_CLASS = 'inline-flex h-6 w-[22px] shrink-0 items-center justify-center rounded text-base leading-none text-slate-500 hover:bg-slate-200 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-blue-600';
 
-function FilterChip({ label, value, removeLabel, onRemove }: {
+function FilterChip({ label, values, onRemove }: {
   label: string;
-  value?: string;
-  removeLabel: string;
-  onRemove: () => void;
+  values?: readonly string[];
+  onRemove: (index: number) => void;
 }) {
-  const title = value === undefined ? label : `${label}: ${value}`;
   return (
-    <span className="inline-flex min-h-8 min-w-0 max-w-full items-center gap-1 rounded-md border border-slate-200 bg-white py-0.5 pr-0.5 pl-2 text-xs leading-5 text-slate-700">
-      <span className="min-w-0 wrap-anywhere" title={title}>
-        {value === undefined ? <span className="font-medium">{label}</span> : (
-          <>
-            <span className="text-slate-500">{label}: </span>
-            <span className="font-medium">{value}</span>
-          </>
-        )}
-      </span>
-      <button type="button" aria-label={removeLabel} className={REMOVE_CLASS} onClick={onRemove}>
-        ×
-      </button>
+    <span className="inline-flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-md border border-slate-200 bg-white py-0.5 pr-0.5 pl-2 text-xs leading-5 text-slate-700">
+      {(values ?? [undefined]).map((value, index) => (
+        <span key={value ?? label} className="inline-flex min-w-0 max-w-full items-center gap-1">
+          {index > 0 ? <span className="shrink-0 text-[10px] text-slate-500">OR</span> : null}
+          <span className="min-w-0 wrap-anywhere" title={value === undefined ? label : `${label}: ${value}`}>
+            {index === 0 && value !== undefined ? <span className="text-slate-500">{label}: </span> : null}
+            <span className="font-medium">{value ?? label}</span>
+          </span>
+          <button
+            type="button"
+            aria-label={values && values.length > 1 ? `Remove ${label} filter value ${value}` : `Remove ${label} filter`}
+            className={REMOVE_CLASS}
+            onClick={() => onRemove(index)}
+          >
+            ×
+          </button>
+        </span>
+      ))}
     </span>
   );
 }
@@ -154,58 +160,33 @@ function JobsFilters({
 
   function commit(text: string, selectedField: CanonicalKey) {
     const trimmed = text.trim();
-    if (trimmed === '') {
-      setSuggestions([]);
-      setDropdownOpen(false);
-      setHint(null);
-      return;
-    }
-    const parsed = parseFilterInput(trimmed);
-    if (parsed.errors.length > 0) {
-      // Do not submit invalid states (for example, `state:bananas`) to the API.
-      setHint(parsed.errors.join(' '));
-      setSuggestions([]);
-      setDropdownOpen(false);
-      return;
-    }
-    if (parsed.validCount > 0) {
-      onFiltersChange({ ...filters, ...parsed.values });
-      setDraft('');
-      setSuggestions([]);
-      setDropdownOpen(false);
-      setActiveIndex(-1);
-      setHint(null);
-      return;
-    }
-    if (parsed.hasColon) {
-      // Report malformed key:value input accessibly.
-      setHint('Invalid format! Use: key1:value1 key2:value2');
-      setSuggestions([]);
-      setDropdownOpen(false);
-      return;
-    }
-    if (selectedField === 'state') {
-      const state = parseStateValue(trimmed);
-      if (state === null) {
-        setHint(invalidStateMessage(trimmed));
-        setSuggestions([]);
-        setDropdownOpen(false);
-        return;
-      }
-      onFiltersChange({ ...filters, state });
-      setDraft('');
-      setSuggestions([]);
-      setDropdownOpen(false);
-      setActiveIndex(-1);
-      setHint(null);
-      return;
-    }
-    onFiltersChange({ ...filters, [selectedField]: trimmed });
-    setDraft('');
     setSuggestions([]);
     setDropdownOpen(false);
     setActiveIndex(-1);
     setHint(null);
+    if (trimmed === '') return;
+
+    const parsed = parseFilterInput(trimmed);
+    if (parsed.errors.length > 0) {
+      setHint(parsed.errors.join(' '));
+      return;
+    }
+    if (parsed.validCount > 0) {
+      onFiltersChange(appendFilterValues(filters, parsed.values));
+    } else if (parsed.hasColon) {
+      setHint('Invalid format! Use: key1:value1 key2:value2');
+      return;
+    } else if (selectedField === 'state') {
+      const state = parseStateValue(trimmed);
+      if (state === null) {
+        setHint(invalidStateMessage(trimmed));
+        return;
+      }
+      onFiltersChange(appendFilterValues(filters, { state: [state] }));
+    } else {
+      onFiltersChange(appendFilterValues(filters, { [selectedField]: [trimmed] }));
+    }
+    setDraft('');
   }
 
   function removeWithFocus(remove: () => void) {
@@ -220,14 +201,16 @@ function JobsFilters({
       <FilterChip
         key={key}
         label={FILTER_LABELS[key]}
-        value={filters[key]}
-        removeLabel={`Remove ${FILTER_LABELS[key]} filter`}
-        onRemove={() => removeWithFocus(() => onFiltersChange({ ...filters, [key]: '' }))}
+        values={filters[key]}
+        onRemove={(index) => removeWithFocus(() => onFiltersChange({
+          ...filters,
+          [key]: filters[key].filter((_, valueIndex) => valueIndex !== index),
+        }))}
       />
     );
   }
 
-  const activeFields = JOB_FILTER_FIELDS.filter((key) => filters[key] !== '');
+  const activeFields = JOB_FILTER_FIELDS.filter((key) => filters[key].length > 0);
   const compound = isCompoundFilterText(draft);
 
   return (
@@ -431,7 +414,6 @@ function JobsFilters({
           {filters.myJobs ? (
             <FilterChip
               label="My Jobs"
-              removeLabel="Remove My Jobs filter"
               onRemove={() => removeWithFocus(() => onFiltersChange({ ...filters, myJobs: false }))}
             />
           ) : null}

@@ -9,32 +9,12 @@ function filterValues<T extends z.ZodType<string>>(valueSchema: T) {
   ).optional();
 }
 
-const fieldSchemas = {
-  id: z.string().max(JOB_FILTER_MAX_LENGTHS.id),
-  partition: z.string().regex(JOB_FILTER_PARTITION_PATTERN),
-  name: z.string().max(JOB_FILTER_MAX_LENGTHS.name),
-  user: z.string().max(JOB_FILTER_MAX_LENGTHS.user),
-  account: z.string().max(JOB_FILTER_MAX_LENGTHS.account),
-  state: z.enum(JOB_STATES),
-  stateReason: z.string().max(JOB_FILTER_MAX_LENGTHS.stateReason),
-};
-
 export const jobFilterCriteriaSchema = z.strictObject({
-  id: fieldSchemas.id.optional(),
-  partition: fieldSchemas.partition.optional(),
-  name: fieldSchemas.name.optional(),
-  user: fieldSchemas.user.optional(),
-  account: fieldSchemas.account.optional(),
-  state: fieldSchemas.state.optional(),
-  stateReason: fieldSchemas.stateReason.optional(),
-});
-
-export const jobFilterQueryCriteriaSchema = z.strictObject({
-  id: filterValues(fieldSchemas.id),
-  partition: filterValues(fieldSchemas.partition),
-  name: filterValues(fieldSchemas.name),
-  user: filterValues(fieldSchemas.user),
-  account: filterValues(fieldSchemas.account),
-  state: filterValues(fieldSchemas.state),
-  stateReason: filterValues(fieldSchemas.stateReason),
+  id: filterValues(z.string().max(JOB_FILTER_MAX_LENGTHS.id)),
+  partition: filterValues(z.string().regex(JOB_FILTER_PARTITION_PATTERN)),
+  name: filterValues(z.string().max(JOB_FILTER_MAX_LENGTHS.name)),
+  user: filterValues(z.string().max(JOB_FILTER_MAX_LENGTHS.user)),
+  account: filterValues(z.string().max(JOB_FILTER_MAX_LENGTHS.account)),
+  state: filterValues(z.enum(JOB_STATES)),
+  stateReason: filterValues(z.string().max(JOB_FILTER_MAX_LENGTHS.stateReason)),
 });

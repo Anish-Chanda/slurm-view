@@ -58,7 +58,7 @@ describe('GET /api/v1/ui-settings', () => {
       const config = YAML.parse(fs.readFileSync(DEFAULT_CONFIG_PATH, 'utf8')) as Record<string, any>;
       const presets = [
         { id: 'pending', label: 'Pending Resources', filters: { state: 'PENDING', stateReason: 'Resources' } },
-        { id: 'gpu', label: 'GPU Jobs', filters: { partition: 'gpu' } },
+        { id: 'gpu', label: 'GPU Jobs', filters: { partition: ['gpu', 'gpu-large'] } },
       ];
       config.ui.filters = { myJobs: { enabled: false }, presets };
       fs.writeFileSync(path.join(tempConfigDir, 'default.yaml'), YAML.stringify(config), 'utf8');
@@ -72,7 +72,10 @@ describe('GET /api/v1/ui-settings', () => {
       expect(res.status).toBe(200);
       expect(res.body.filters).toEqual({
         myJobs: { available: false },
-        presets,
+        presets: [
+          { ...presets[0], filters: { state: ['PENDING'], stateReason: ['Resources'] } },
+          presets[1],
+        ],
       });
     } finally {
       resetRuntimeConfigForTests();

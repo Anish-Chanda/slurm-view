@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
-import { JOB_FILTER_FIELDS, JOB_FILTER_PRESET_ID_PATTERN } from '../../shared/api/v1/ui-settings.js';
+import { JOB_FILTER_FIELDS, uniqueFilterValues } from '../../shared/api/v1/job-filters.js';
+import { JOB_FILTER_PRESET_ID_PATTERN } from '../../shared/api/v1/ui-settings.js';
 import { jobFilterCriteriaSchema } from '../validation/job-filters.js';
 
 const SYSTEM_CONFIG_DIR_PATH = path.resolve(__dirname, '..', '..', '..', 'config.d');
@@ -37,14 +38,22 @@ const presetCriteriaSchema = jobFilterCriteriaSchema.superRefine((criteria, ctx)
         ctx.addIssue({ code: 'custom', message: 'at least one filter is required' });
     }
     for (const field of fields) {
-        if (criteria[field]?.trim() === '') {
-            ctx.addIssue({ code: 'custom', path: [field], message: 'filter value must not be blank' });
+        criteria[field]?.forEach((value, index) => {
+            if (value.trim() === '') {
+                ctx.addIssue({ code: 'custom', path: [field, index], message: 'filter value must not be blank' });
+            }
+        });
+    }
+}).overwrite((criteria) => {
+    const normalized = { ...criteria };
+    for (const field of JOB_FILTER_FIELDS) {
+        const values = criteria[field];
+        if (values) {
+            Object.assign(normalized, { [field]: uniqueFilterValues(field, values.map((value) => value.trim())) });
         }
     }
-}).overwrite((criteria) => ({
-    ...criteria,
-    ...Object.fromEntries(Object.entries(criteria).map(([field, value]) => [field, value?.trim()]))
-}));
+    return normalized;
+});
 
 const presetsSchema = z.array(z.strictObject({
     id: z.string().regex(JOB_FILTER_PRESET_ID_PATTERN),

@@ -1,3 +1,4 @@
+import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router';
 import { EMPTY_FILTERS } from '../../src/client/features/jobs/filter-presets';
 import {
   dashboardSearchParams,
@@ -23,13 +24,13 @@ describe('parseDashboardSearch', () => {
     ).toEqual({
       page: 2,
       pageSize: 50,
-      id: '101',
-      partition: 'gpu',
-      name: 'train',
-      user: 'alice',
-      account: 'lab',
-      state: 'RUNNING',
-      stateReason: 'Resources',
+      id: ['101'],
+      partition: ['gpu'],
+      name: ['train'],
+      user: ['alice'],
+      account: ['lab'],
+      state: ['RUNNING'],
+      stateReason: ['Resources'],
       myJobs: true,
     });
   });
@@ -62,12 +63,26 @@ describe('parseDashboardSearch', () => {
     const once = parseDashboardSearch({ page: '2', user: 'alice' });
     expect(parseDashboardSearch(once)).toEqual(once);
   });
+
+  test('validates each value and preserves the first spelling and order of distinct values', () => {
+    const search = parseDashboardSearch({
+      id: [' 101 ', '101', '100_2', 102],
+      partition: ['gpu-large', 'a;b', 'GPU-LARGE', 'gpu'],
+      state: ['BOGUS', 'RUNNING', 'PENDING', 'RUNNING'],
+      name: ['my job', 'x'.repeat(201), '*train', ' '],
+    });
+    expect(search).toEqual({
+      page: 1, pageSize: 20, id: ['101', '100_2'], partition: ['gpu-large', 'gpu'],
+      state: ['RUNNING', 'PENDING'], name: ['my job', '*train'],
+    });
+    expect(parseDashboardSearch(search)).toEqual(search);
+  });
 });
 
 describe('readDashboardSearch', () => {
   test('maps canonical search to filter state', () => {
-    expect(readDashboardSearch({ page: 2, pageSize: 50, user: 'alice', state: 'RUNNING' })).toEqual({
-      filters: { ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING' },
+    expect(readDashboardSearch({ page: 2, pageSize: 50, user: ['alice'], state: ['RUNNING'] })).toEqual({
+      filters: { ...EMPTY_FILTERS, user: ['alice'], state: ['RUNNING'] },
       activePreset: undefined,
       page: 2,
       pageSize: 50,
@@ -84,13 +99,13 @@ describe('readDashboardSearch', () => {
 
 describe('dashboardSearchParams', () => {
   test('round-trips explicitly owned fields in canonical order', () => {
-    const filters = { ...EMPTY_FILTERS, partition: 'gpu', account: 'lab', user: 'alice' };
+    const filters = { ...EMPTY_FILTERS, partition: ['gpu'], account: ['lab'], user: ['alice'] };
     const params = dashboardSearchParams(filters, 2, 50, {
       id: 'lab-gpu', fields: ['account', 'partition', 'account', 'state'],
     });
 
     expect(params).toEqual({
-      page: 2, pageSize: 50, partition: 'gpu', account: 'lab', user: 'alice',
+      page: 2, pageSize: 50, partition: ['gpu'], account: ['lab'], user: ['alice'],
       preset: 'lab-gpu', presetFields: 'partition,account',
     });
     expect(parseDashboardSearch(params)).toEqual(params);
@@ -99,13 +114,15 @@ describe('dashboardSearchParams', () => {
     });
   });
 
-  test('round-trips through parseDashboardSearch', () => {
+  test('round-trips through the router URL, including JSON-like and quoted text values', () => {
     const params = dashboardSearchParams(
-      { ...EMPTY_FILTERS, user: 'alice', state: 'RUNNING', myJobs: true },
+      { ...EMPTY_FILTERS, id: ['101', '100_2'], name: ['["test"]', 'a + b'], user: ['true', 'alice'], myJobs: true },
       2,
       50
     );
-    expect(parseDashboardSearch(params)).toEqual(params);
+    expect(parseDashboardSearch(defaultParseSearch(defaultStringifySearch(params)))).toEqual(params);
+    expect(parseDashboardSearch(defaultParseSearch('?id=%22101%22&user=alice')))
+      .toMatchObject({ id: ['101'], user: ['alice'] });
   });
 
   test('omits empty filters', () => {
@@ -119,10 +136,11 @@ describe('dashboardSearchParams', () => {
 
 test('ignores malformed or inapplicable ownership without losing effective filters', () => {
   const search = { partition: 'gpu', user: 'alice', myJobs: true };
+  const expected = { page: 1, pageSize: 20, partition: ['gpu'], user: ['alice'], myJobs: true };
   expect(parseDashboardSearch({
     ...search, preset: 'gpu', presetFields: 'user,partition,user,id,statereason,myJobs,unknown',
   })).toEqual({
-    page: 1, pageSize: 20, ...search, preset: 'gpu', presetFields: 'partition,user',
+    ...expected, preset: 'gpu', presetFields: 'partition,user',
   });
   for (const metadata of [
     { preset: 'invalid id', presetFields: 'partition' },
@@ -131,6 +149,6 @@ test('ignores malformed or inapplicable ownership without losing effective filte
     { preset: 'gpu', presetFields: 'state,myJobs' },
     { presetFields: 'partition' },
   ]) {
-    expect(parseDashboardSearch({ ...search, ...metadata })).toEqual({ page: 1, pageSize: 20, ...search });
+    expect(parseDashboardSearch({ ...search, ...metadata })).toEqual(expected);
   }
 });

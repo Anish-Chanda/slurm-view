@@ -48,13 +48,12 @@ export type {
   RuntimeMinuteOverviewLevelDto,
 } from './pending-analysis.js';
 export type { PartitionsResponse } from './partitions.js';
+export type { JobFilterCriteria, JobFilterField } from './job-filters.js';
 export type {
   UiSettingsResponse,
   ChartViewPolicy,
   NavbarViewPolicy,
   MyJobsFilterViewPolicy,
-  JobFilterCriteria,
-  JobFilterField,
   JobFilterPreset,
 } from './ui-settings.js';
 export type {

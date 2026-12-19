@@ -121,18 +121,24 @@ describe('runtime config loader', () => {
         expect(config.ui.filters.presets).toEqual([]);
     });
 
-    test('loads ordered single-field and compound presets independently of My Jobs', () => {
+    test('loads scalar and array-valued presets in order and independently of My Jobs', () => {
         tempConfigDir = createTempConfigDir();
         const presets = [
-            { id: 'pending', label: 'Pending jobs', filters: { state: 'PENDING', stateReason: 'Resources*' } },
-            { id: 'gpu', label: 'GPU jobs', filters: { partition: 'gpu' } }
+            { id: 'pending', label: 'Pending jobs', filters: { state: 'PENDING', stateReason: ' Resources* ' } },
+            { id: 'gpu', label: 'GPU jobs', filters: { partition: ['gpu', 'gpu-large', 'GPU'], state: ['RUNNING', 'PENDING'] } }
         ];
         writeConfigFile(tempConfigDir, 'default.yaml', [
             ...createBaseConfigLines(),
             YAML.stringify({ filters: { myJobs: { enabled: false }, presets } }).replace(/^(.+)/gm, '  $1')
         ].join('\n'));
 
-        expect(loadRuntimeConfig(tempConfigDir).ui.filters).toEqual({ myJobs: { enabled: false }, presets });
+        expect(loadRuntimeConfig(tempConfigDir).ui.filters).toEqual({
+            myJobs: { enabled: false },
+            presets: [
+                { ...presets[0], filters: { state: ['PENDING'], stateReason: ['Resources*'] } },
+                { ...presets[1], filters: { partition: ['gpu', 'gpu-large'], state: ['RUNNING', 'PENDING'] } }
+            ]
+        });
     });
 
     test.each([
@@ -147,7 +153,9 @@ describe('runtime config loader', () => {
             {}, { id: 101 }, { id: 'a'.repeat(65) }, { name: 'a'.repeat(201) },
             { stateReason: 'a'.repeat(129) }, { user: 'a'.repeat(65) }, { account: 'a'.repeat(65) },
             { partition: 'a'.repeat(65) }, { partition: 'gpu|compute' }, { state: 'RUNNING*' },
-            { user: '  ' }, { partition: '' }, { account: ['lab'] }, { name: { match: 'train' } },
+            { user: '  ' }, { partition: '' }, { account: [] }, { name: { match: 'train' } },
+            { user: ['alice', '  '] }, { state: ['PENDING', 'bogus'] }, { id: ['101', 102] },
+            { name: ['train', 'a'.repeat(201)] }, { partition: [['gpu']] },
             { partition: 'gpu', page: 1 }, { partition: 'gpu', pageSize: 20 },
             { user: 'alice', myJobs: true }, { userExact: 'alice' }, [{ user: 'alice' }]
         ].map((filters) => ({ id: 'preset', label: 'Example', filters }))
@@ -169,14 +177,14 @@ describe('runtime config loader', () => {
 
     test.each([
         [],
-        [{ id: 'gpu', label: 'User preset', filters: { user: 'alice' } }]
+        [{ id: 'gpu', label: 'User preset', filters: { user: ['alice'] } }]
     ].map((presets) => [presets]))('uses the entire user preset list %j', (presets) => {
         tempConfigDir = createTempConfigDir();
         const systemConfigDir = path.join(tempConfigDir, 'system');
         const userConfigDir = path.join(tempConfigDir, 'user');
         const systemPresets = [
-            { id: 'gpu', label: 'Site GPU', filters: { partition: 'gpu' } },
-            { id: 'compute', label: 'Site Compute', filters: { partition: 'compute' } }
+            { id: 'gpu', label: 'Site GPU', filters: { partition: ['gpu'] } },
+            { id: 'compute', label: 'Site Compute', filters: { partition: ['compute'] } }
         ];
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         writeConfigFile(systemConfigDir, 'default.yaml', createBaseConfigLines().join('\n'));

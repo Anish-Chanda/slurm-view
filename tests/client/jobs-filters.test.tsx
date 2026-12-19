@@ -42,7 +42,7 @@ describe('JobsFilters', () => {
 
   test('My Jobs toggle exposes its pressed state and preserves other filters', async () => {
     const { onFiltersChange } = renderFilters(jest.fn(), {
-      filters: { ...EMPTY_FILTERS, user: 'alice' },
+      filters: { ...EMPTY_FILTERS, user: ['alice'] },
     });
     const user = userEvent.setup();
     const toggle = screen.getByRole('button', { name: 'My Jobs' });
@@ -52,7 +52,7 @@ describe('JobsFilters', () => {
 
     expect(onFiltersChange).toHaveBeenCalledWith({
       ...EMPTY_FILTERS,
-      user: 'alice',
+      user: ['alice'],
       myJobs: true,
     });
   });
@@ -95,7 +95,7 @@ describe('JobsFilters', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, user: 'alice' })
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, user: ['alice'] })
     );
   });
 
@@ -116,8 +116,23 @@ describe('JobsFilters', () => {
 
     await user.keyboard('{Enter}');
     await waitFor(() =>
-      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: 'RUNNING' })
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: ['RUNNING'] })
     );
+  });
+
+  test('keyboard autocomplete completes a repeated field without changing earlier tokens', async () => {
+    const { onFiltersChange } = renderFilters();
+    const user = userEvent.setup();
+    const input = screen.getByRole('combobox', { name: 'Filter value' }) as HTMLInputElement;
+
+    await user.type(input, 'name:"training run" partition:cluster-a partition:gp');
+    expect(screen.getByRole('option', { name: 'gpu (partition:gpu)' })).toBeTruthy();
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(input.value).toBe('name:"training run" partition:cluster-a partition:gpu'));
+    expect(onFiltersChange).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, name: ['training run'], partition: ['cluster-a', 'gpu'] });
   });
 
   test('Escape dismisses suggestions without committing', async () => {
@@ -171,7 +186,7 @@ describe('JobsFilters', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: 'RUNNING' })
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: ['RUNNING'] })
     );
   });
 
@@ -195,7 +210,7 @@ describe('JobsFilters', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: 'PENDING' })
+      expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, state: ['PENDING'] })
     );
   });
 

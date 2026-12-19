@@ -1,7 +1,7 @@
 import { JOB_STATES } from '../../../shared/api/v1/jobs.ts';
 import type { JobState } from '../../../shared/api/v1/jobs.ts';
-import type { JobFilterField as CanonicalKey } from '../../../shared/api/v1/ui-settings.ts';
-import type { JobsFilterValues } from './filter-presets.ts';
+import { JOB_FILTER_FIELDS, uniqueFilterValues } from '../../../shared/api/v1/job-filters.ts';
+import type { JobFilterCriteria, JobFilterField as CanonicalKey } from '../../../shared/api/v1/job-filters.ts';
 
 const KEY_ALIASES: Record<string, CanonicalKey> = {
   id: 'id',
@@ -95,23 +95,23 @@ function invalidStateMessage(value: string): string {
 }
 
 interface ParsedFilterInput {
-  values: Partial<JobsFilterValues>;
+  values: JobFilterCriteria;
   validCount: number;
   hasColon: boolean;
   errors: string[];
 }
 
 function parseFilterInput(text: string): ParsedFilterInput {
-  const values: Partial<JobsFilterValues> = {};
+  const values: JobFilterCriteria = {};
   const errors: string[] = [];
   const hasColon = text.includes(':');
   for (const token of splitFilterTokens(text)) {
     const colonIndex = token.indexOf(':');
     if (colonIndex <= 0 || colonIndex >= token.length - 1) continue;
     const rawKey = token.substring(0, colonIndex).trim().toLowerCase();
+    if (!Object.hasOwn(KEY_ALIASES, rawKey)) continue;
     const canonical = KEY_ALIASES[rawKey];
-    if (!canonical) continue;
-    const value = stripSurroundingQuotes(token.substring(colonIndex + 1).trim());
+    const value = stripSurroundingQuotes(token.substring(colonIndex + 1).trim()).trim();
     if (!value) continue;
     if (canonical === 'state') {
       const state = parseStateValue(value);
@@ -119,10 +119,14 @@ function parseFilterInput(text: string): ParsedFilterInput {
         errors.push(invalidStateMessage(value));
         continue;
       }
-      values.state = state;
+      (values.state ??= []).push(state);
     } else {
-      values[canonical] = value;
+      (values[canonical] ??= []).push(value);
     }
+  }
+  for (const field of JOB_FILTER_FIELDS) {
+    const entries = values[field];
+    if (entries) Object.assign(values, { [field]: uniqueFilterValues(field, entries) });
   }
   return { values, validCount: Object.keys(values).length, hasColon, errors };
 }

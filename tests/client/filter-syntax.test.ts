@@ -33,36 +33,38 @@ describe('parseFilterInput', () => {
   test('parses compound key:value pairs', () => {
     const parsed = parseFilterInput('user:alice partition:cluster-a state:RUNNING');
     expect(parsed.validCount).toBe(3);
-    expect(parsed.values).toEqual({ user: 'alice', partition: 'cluster-a', state: 'RUNNING' });
+    expect(parsed.values).toEqual({ user: ['alice'], partition: ['cluster-a'], state: ['RUNNING'] });
   });
 
   test('keys are case-insensitive and jobid/statereason are aliases', () => {
     const parsed = parseFilterInput('User:alice JOBID:42 StateReason:Priority');
-    expect(parsed.values).toEqual({ user: 'alice', id: '42', stateReason: 'Priority' });
+    expect(parsed.values).toEqual({ user: ['alice'], id: ['42'], stateReason: ['Priority'] });
   });
 
   test('state values normalize to the shared uppercase vocabulary', () => {
-    expect(parseFilterInput('state:running').values.state).toBe('RUNNING');
-    expect(parseFilterInput('state:RUNNING').values.state).toBe('RUNNING');
+    expect(parseFilterInput('state:running').values.state).toEqual(['RUNNING']);
+    expect(parseFilterInput('state:RUNNING').values.state).toEqual(['RUNNING']);
   });
 
   test('quoted values keep their spaces', () => {
-    expect(parseFilterInput('name:"my job"').values.name).toBe('my job');
+    expect(parseFilterInput(`name:"my job" name:'another job' name:"my job"`).values.name)
+      .toEqual(['my job', 'another job']);
   });
 
   test('unknown keys and empty values are ignored', () => {
     const parsed = parseFilterInput('bogus:x user: user:bob');
-    expect(parsed.values).toEqual({ user: 'bob' });
+    expect(parsed.values).toEqual({ user: ['bob'] });
     expect(parsed.validCount).toBe(1);
   });
 
-  test('last duplicate wins (AND semantics downstream)', () => {
-    expect(parseFilterInput('user:alice user:bob').values.user).toBe('bob');
+  test('repeated fields append distinct values in input order', () => {
+    expect(parseFilterInput('user:alice user:bob user:ALICE id:101 jobid:100_2 state:running state:pending').values)
+      .toEqual({ user: ['alice', 'bob'], id: ['101', '100_2'], state: ['RUNNING', 'PENDING'] });
   });
 
   test('invalid state values report errors and commit nothing', () => {
-    const parsed = parseFilterInput('user:alice state:bananas');
-    expect(parsed.values).toEqual({ user: 'alice' });
+    const parsed = parseFilterInput('user:alice state:running state:bananas');
+    expect(parsed.values).toEqual({ user: ['alice'], state: ['RUNNING'] });
     expect(parsed.errors).toHaveLength(1);
     expect(parsed.errors[0]).toContain('bananas');
   });
@@ -88,8 +90,8 @@ describe('isCompoundFilterText', () => {
   test('id: and jobid: spellings are both compound syntax', () => {
     expect(isCompoundFilterText('id:12345')).toBe(true);
     expect(isCompoundFilterText('jobid:12345')).toBe(true);
-    expect(parseFilterInput('id:12345').values).toEqual({ id: '12345' });
-    expect(parseFilterInput('jobid:12345').values).toEqual({ id: '12345' });
+    expect(parseFilterInput('id:12345').values).toEqual({ id: ['12345'] });
+    expect(parseFilterInput('jobid:12345').values).toEqual({ id: ['12345'] });
   });
 });
 
