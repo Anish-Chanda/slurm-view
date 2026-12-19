@@ -4,7 +4,7 @@ import { parseJobsStdout } from '../../../src/server/adapters/slurm/jobs.js';
 import type { QueueJob } from '../../../src/server/models/queue-job.js';
 import type { JobSnapshot } from '../../../src/server/cache/jobs-cache.js';
 import { JobsService } from '../../../src/server/services/jobs-service.js';
-import type { JobsSource } from '../../../src/server/services/jobs-service.js';
+import type { JobsFilter, JobsSource } from '../../../src/server/services/jobs-service.js';
 import { formattedSqueue } from './formatted-squeue-fixture.js';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
@@ -44,15 +44,15 @@ describe('JobsService.listJobs', () => {
     expect(result.updatedAt).toEqual(new Date('2026-09-09T12:00:00.000Z'));
   });
 
-  test.each([
-    ['id exact', { id: '101' }, ['101']],
-    ['partition exact ci', { partition: 'COMPUTE' }, ['100_2']],
-    ['name substring', { name: 'train' }, ['101']],
-    ['user case-insensitive', { user: 'ALICE' }, ['101']],
-    ['account substring', { account: 'teach' }, ['100_2']],
-    ['account substring upper', { account: 'TEACH' }, ['100_2']],
-    ['state exact', { state: 'PENDING' }, ['100_2']],
-    ['stateReason substring', { stateReason: 'resour' }, ['100_2']],
+  test.each<[string, JobsFilter, string[]]>([
+    ['id exact', { id: ['101'] }, ['101']],
+    ['partition exact ci', { partition: ['COMPUTE'] }, ['100_2']],
+    ['name substring', { name: ['train'] }, ['101']],
+    ['user case-insensitive', { user: ['ALICE'] }, ['101']],
+    ['account substring', { account: ['teach'] }, ['100_2']],
+    ['account substring upper', { account: ['TEACH'] }, ['100_2']],
+    ['state exact', { state: ['PENDING'] }, ['100_2']],
+    ['stateReason substring', { stateReason: ['resour'] }, ['100_2']],
   ])('filters by %s', (_label, filter, expectedIds) => {
     return expect(
       serviceFor(loadJobs())
@@ -61,57 +61,64 @@ describe('JobsService.listJobs', () => {
     ).resolves.toEqual(expectedIds);
   });
 
+  test.each<[string, JobsFilter, string[]]>([
+    ['job ID', { id: ['10', '100_2', '101', '100_2'] }, ['101', '100_2']],
+    ['partition', { partition: ['COMPUTE', 'debu', 'debug'] }, ['101', '100_2']],
+    ['name', { name: ['array', '*MODEL'] }, ['101', '100_2']],
+    ['user', { user: ['ALIC', 'bo'] }, ['101', '100_2']],
+    ['account', { account: ['teach', 'organization'] }, ['101', '100_2']],
+    ['state', { state: ['RUNNING', 'PENDING'] }, ['101', '100_2']],
+    ['state reason', { stateReason: ['resour', 'QOSGrp*'] }, ['100_2', '103']],
+  ])('matches alternatives within %s', async (_label, filter, expectedIds) => {
+    const jobs = loadJobs().map((job) => job.id === '103' ? { ...job, stateReason: 'QOSGrpCpuLimit' } : job);
+    const result = await serviceFor(jobs).listJobs(filter, PAGE);
+    expect(result.jobs.map(({ id }) => id)).toEqual(expectedIds);
+  });
+
   test('id is an exact string comparison, not a substring', async () => {
     const service = serviceFor(loadJobs());
     await expect(
-      service.listJobs({ id: '10' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ id: ['10'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual([]);
     await expect(
-      service.listJobs({ id: '100_2' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ id: ['100_2'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
-  });
-
-  test('state is an exact comparison', async () => {
-    const service = serviceFor(loadJobs());
-    await expect(
-      service.listJobs({ state: 'pending' }, PAGE).then((r) => r.jobs)
-    ).resolves.toEqual([]);
   });
 
   test('wildcards work only for name and stateReason', async () => {
     const service = serviceFor(loadJobs());
     await expect(
-      service.listJobs({ user: 'ali*' }, PAGE).then((r) => r.jobs)
+      service.listJobs({ user: ['ali*'] }, PAGE).then((r) => r.jobs)
     ).resolves.toEqual([]);
     await expect(
-      service.listJobs({ account: 'teach*' }, PAGE).then((r) => r.jobs)
+      service.listJobs({ account: ['teach*'] }, PAGE).then((r) => r.jobs)
     ).resolves.toEqual([]);
     await expect(
-      service.listJobs({ partition: 'comp*' }, PAGE).then((r) => r.jobs)
+      service.listJobs({ partition: ['comp*'] }, PAGE).then((r) => r.jobs)
     ).resolves.toEqual([]);
     await expect(
-      service.listJobs({ id: '10*' }, PAGE).then((r) => r.jobs)
+      service.listJobs({ id: ['10*'] }, PAGE).then((r) => r.jobs)
     ).resolves.toEqual([]);
   });
 
   test('partition uses exact match, not substring', async () => {
-    const result = await serviceFor(loadJobs()).listJobs({ partition: 'comp' }, PAGE);
+    const result = await serviceFor(loadJobs()).listJobs({ partition: ['comp'] }, PAGE);
     expect(result.jobs).toHaveLength(0);
   });
 
   test('supports * wildcards', async () => {
     const service = serviceFor(loadJobs());
     await expect(
-      service.listJobs({ stateReason: 'Res*es' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ stateReason: ['Res*es'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
     await expect(
-      service.listJobs({ name: '*MODEL' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ name: ['*MODEL'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['101']);
     await expect(
-      service.listJobs({ stateReason: 'Res*' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ stateReason: ['Res*'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
     await expect(
-      service.listJobs({ stateReason: 'res*es' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      service.listJobs({ stateReason: ['res*es'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
   });
 
@@ -134,10 +141,10 @@ describe('JobsService.listJobs', () => {
     const jobs = jobsForUsers(['alice', 'alice2', 'malice', 'ALICE']);
 
     await expect(
-      serviceFor(jobs).listJobs({ user: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      serviceFor(jobs).listJobs({ user: ['alice'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['200', '201', '202', '203']);
     await expect(
-      serviceFor(jobs).listJobs({ user: 'ALI' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      serviceFor(jobs).listJobs({ user: ['ALI'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['200', '201', '202', '203']);
   });
 
@@ -148,22 +155,22 @@ describe('JobsService.listJobs', () => {
       serviceFor(jobs).listJobs({ userExact: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['201']);
     await expect(
-      serviceFor(jobs).listJobs({ user: 'alice' }, PAGE).then((r) => r.jobs.map((j) => j.id))
+      serviceFor(jobs).listJobs({ user: ['alice'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['201']);
   });
 
   test('userExact combines with other filters using AND semantics', async () => {
-    const jobs = jobsForUsers(['alice', 'alice', 'bob']);
+    const jobs = jobsForUsers(['alice', 'alice2', 'ALICE', 'bob']);
     const service = serviceFor(jobs);
 
     await expect(
       service
-        .listJobs({ userExact: 'alice', state: 'RUNNING', partition: 'debug' }, PAGE)
+        .listJobs({ userExact: 'alice', user: ['ALI', 'bob'], state: ['RUNNING', 'PENDING'] }, PAGE)
         .then((r) => r.jobs.map((j) => j.id))
-    ).resolves.toEqual(['200', '201']);
+    ).resolves.toEqual(['200']);
     await expect(
       service
-        .listJobs({ userExact: 'alice', user: 'bob' }, PAGE)
+        .listJobs({ userExact: 'alice', user: ['bob', 'carol'] }, PAGE)
         .then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual([]);
   });
@@ -180,20 +187,23 @@ describe('JobsService.listJobs', () => {
   });
 
   test('null domain values never match', async () => {
-    const result = await serviceFor(loadJobs()).listJobs({ partition: 'debug' }, PAGE);
+    const result = await serviceFor(loadJobs()).listJobs({ partition: ['debug'] }, PAGE);
     expect(result.jobs.map((job) => job.id)).toEqual(['101']);
   });
 
-  test('pagination slices after filtering', async () => {
+  test('combines fields with AND and paginates the resulting snapshot in snapshot order', async () => {
     const service = serviceFor(loadJobs());
-    const first = await service.listJobs({}, { page: 1, pageSize: 2 });
-    expect(first.jobs.map((job) => job.id)).toEqual(['101', '100_2']);
-    expect(first.pagination).toEqual({ page: 1, pageSize: 2, totalItems: 3, totalPages: 2 });
-    const second = await service.listJobs({}, { page: 2, pageSize: 2 });
-    expect(second.jobs.map((job) => job.id)).toEqual(['103']);
-    const beyond = await service.listJobs({}, { page: 9, pageSize: 2 });
+    const filters: JobsFilter = { state: ['PENDING', 'RUNNING'], user: ['bob', 'ali', '  '], partition: ['debug', 'compute'] };
+    const first = await service.listJobs(filters, { page: 1, pageSize: 1 });
+    expect(first.jobs.map((job) => job.id)).toEqual(['101']);
+    expect(first.pagination).toEqual({ page: 1, pageSize: 1, totalItems: 2, totalPages: 2 });
+    const second = await service.listJobs(filters, { page: 2, pageSize: 1 });
+    expect(second.jobs.map((job) => job.id)).toEqual(['100_2']);
+    const narrowed = await service.listJobs({ ...filters, account: ['teach', 'other'] }, PAGE);
+    expect(narrowed.jobs.map((job) => job.id)).toEqual(['100_2']);
+    const beyond = await service.listJobs(filters, { page: 9, pageSize: 1 });
     expect(beyond.jobs).toEqual([]);
-    expect(beyond.pagination.totalItems).toBe(3);
+    expect(beyond.pagination.totalItems).toBe(2);
   });
 
   test('empty snapshot yields an empty result, not an error', async () => {

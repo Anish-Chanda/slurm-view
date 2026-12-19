@@ -1,3 +1,5 @@
+import { JOB_FILTER_FIELDS, uniqueFilterValues } from '../../shared/api/v1/job-filters.js';
+import type { JobFilterCriteria } from '../../shared/api/v1/job-filters.js';
 import type { JobSnapshot } from '../cache/jobs-cache.js';
 import type { QueueJob } from '../models/queue-job.js';
 
@@ -5,15 +7,8 @@ interface JobsSource {
   getOrLoad(options?: { signal?: AbortSignal }): Promise<JobSnapshot>;
 }
 
-interface JobsFilter {
-  id?: string;
-  partition?: string;
-  name?: string;
-  user?: string;
+interface JobsFilter extends JobFilterCriteria {
   userExact?: string;
-  account?: string;
-  state?: string;
-  stateReason?: string;
 }
 
 interface PaginationInput {
@@ -67,38 +62,26 @@ function containsOrWildcard(value: string | null, filter: string): boolean {
   return containsIgnoreCase(value, trimmed);
 }
 
-function isBlank(filter: string | undefined): boolean {
-  return filter === undefined || filter.trim().length === 0;
-}
+const fieldMatchers = {
+  id: equals,
+  partition: equalsIgnoreCase,
+  name: containsOrWildcard,
+  user: containsIgnoreCase,
+  account: containsIgnoreCase,
+  state: equals,
+  stateReason: containsOrWildcard,
+};
 
 function applyJobsFilter(jobs: readonly QueueJob[], filter: JobsFilter): QueueJob[] {
-  return jobs.filter((job) => {
-    if (!isBlank(filter.id) && !equals(job.id, filter.id!)) {
-      return false;
-    }
-    if (!isBlank(filter.partition) && !equalsIgnoreCase(job.partition, filter.partition!)) {
-      return false;
-    }
-    if (!isBlank(filter.name) && !containsOrWildcard(job.name, filter.name!)) {
-      return false;
-    }
-    if (!isBlank(filter.user) && !containsIgnoreCase(job.user, filter.user!)) {
-      return false;
-    }
-    if (!isBlank(filter.userExact) && !equals(job.user, filter.userExact!)) {
-      return false;
-    }
-    if (!isBlank(filter.account) && !containsIgnoreCase(job.account, filter.account!)) {
-      return false;
-    }
-    if (!isBlank(filter.state) && !equals(job.state, filter.state!)) {
-      return false;
-    }
-    if (!isBlank(filter.stateReason) && !containsOrWildcard(job.stateReason, filter.stateReason!)) {
-      return false;
-    }
-    return true;
+  const activeFields = JOB_FILTER_FIELDS.flatMap((field) => {
+    const values = uniqueFilterValues(field, (filter[field] ?? []).filter((value) => value.trim() !== ''));
+    return values.length > 0 ? [{ field, values, matches: fieldMatchers[field] }] : [];
   });
+  const username = filter.userExact?.trim();
+  return jobs.filter((job) =>
+    (!username || equals(job.user, username)) &&
+    activeFields.every(({ field, values, matches }) => values.some((value) => matches(job[field], value)))
+  );
 }
 
 class JobsService {

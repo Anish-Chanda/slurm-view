@@ -21,12 +21,12 @@ import { CommandError } from '../adapters/slurm/command-runner.js';
 import { SlurmUpstreamError } from '../adapters/slurm/errors.js';
 import { isMissingJobSignal } from '../services/pending-analysis/missing-job.js';
 import { canonicalJobIdSchema } from '../validation/job-id.js';
-import { jobFilterCriteriaSchema } from '../validation/job-filters.js';
+import { jobFilterQueryCriteriaSchema } from '../validation/job-filters.js';
 import { getRuntimeConfig } from '../config/runtime-config.js';
 import { toHttpError } from './errors.js';
 
 // Reject requests that include unknown query parameters.
-const jobsQuerySchema = jobFilterCriteriaSchema.extend({
+const jobsQuerySchema = jobFilterQueryCriteriaSchema.extend({
   myJobs: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(JOBS_PAGE_DEFAULT),
   pageSize: z.coerce.number().int().min(1).max(JOBS_PAGE_SIZE_MAX).default(JOBS_PAGE_SIZE_DEFAULT),
@@ -138,18 +138,6 @@ function toJobDetailsResponse(
   };
 }
 
-function toJobsFilter(query: JobsQuery): JobsFilter {
-  const filter: JobsFilter = {};
-  if (query.id !== undefined) filter.id = query.id;
-  if (query.partition !== undefined) filter.partition = query.partition;
-  if (query.name !== undefined) filter.name = query.name;
-  if (query.user !== undefined) filter.user = query.user;
-  if (query.account !== undefined) filter.account = query.account;
-  if (query.state !== undefined) filter.state = query.state;
-  if (query.stateReason !== undefined) filter.stateReason = query.stateReason;
-  return filter;
-}
-
 function isMyJobsAvailable(username: string | null | undefined): username is string {
   return (
     getRuntimeConfig().ui.filters.myJobs.enabled &&
@@ -173,8 +161,9 @@ function createJobsHandler(jobsCache: JobsCache | undefined, myJobsUsername?: st
         .join('; ');
       throw new HttpError(ProblemCode.BadRequest, `Invalid query parameters: ${detail}`);
     }
-    const filter = toJobsFilter(parsed.data);
-    if (parsed.data.myJobs === 'true') {
+    const { myJobs, page, pageSize, ...criteria } = parsed.data;
+    const filter: JobsFilter = criteria;
+    if (myJobs === 'true') {
       if (!isMyJobsAvailable(myJobsUsername)) {
         throw new HttpError(ProblemCode.BadRequest, 'My Jobs is not available on this deployment.');
       }
@@ -182,10 +171,7 @@ function createJobsHandler(jobsCache: JobsCache | undefined, myJobsUsername?: st
     }
     try {
       const service = new JobsService(jobsCache);
-      const result = await service.listJobs(filter, {
-        page: parsed.data.page,
-        pageSize: parsed.data.pageSize,
-      });
+      const result = await service.listJobs(filter, { page, pageSize });
       res.json(toJobsResponse(result));
     } catch (error) {
       throw toHttpError(error);

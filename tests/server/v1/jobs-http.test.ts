@@ -84,13 +84,13 @@ describe('GET /api/v1/jobs', () => {
 
     const matching = await request(app)
       .get('/api/v1/jobs')
-      .query({ myJobs: 'true', state: 'RUNNING', partition: 'debug' });
+      .query('myJobs=true&state=RUNNING&partition=debug&user=bob&user=ALI');
     expect(matching.status).toBe(200);
     expect(matching.body.jobs.map((job: { id: string }) => job.id)).toEqual(['101']);
 
     const excludedByUser = await request(app)
       .get('/api/v1/jobs')
-      .query({ myJobs: 'true', user: 'carol' });
+      .query('myJobs=true&user=bob&user=carol');
     expect(excludedByUser.status).toBe(200);
     expect(excludedByUser.body.jobs).toEqual([]);
   });
@@ -165,6 +165,11 @@ describe('GET /api/v1/jobs', () => {
 
   test.each([
     ['bad state', { state: 'BOGUS' }],
+    ['invalid repeated state', 'state=RUNNING&state=running'],
+    ['invalid repeated partition', 'partition=debug&partition=a%3Bb'],
+    ['overlong repeated name', 'name=train&name=' + 'a'.repeat(201)],
+    ['object in repeated account', 'account=lab&account[match]=teach'],
+    ['repeated myJobs', 'myJobs=true&myJobs=false'],
     ['oversized page', { pageSize: '500' }],
     ['non-numeric page', { page: 'abc' }],
     ['unknown parameter', { frobnicate: '1' }],
@@ -183,6 +188,21 @@ describe('GET /api/v1/jobs', () => {
       code: 'BAD_REQUEST',
       status: 400,
     });
+  });
+
+  test('repeated query parameters filter before pagination using the same cached snapshot', async () => {
+    const run = fixtureRun();
+    const app = createApp({ jobsCache: new JobsCache({ parser: 'v0.0.45', run }) });
+    const query = 'partition=debug&partition=COMPUTE&partition=debug&state=RUNNING&state=PENDING&pageSize=1';
+
+    const first = await request(app).get('/api/v1/jobs').query(query);
+    const second = await request(app).get('/api/v1/jobs').query(query + '&page=2');
+    expect(first.status).toBe(200);
+    expect(first.body.jobs.map((job: { id: string }) => job.id)).toEqual(['101']);
+    expect(second.status).toBe(200);
+    expect(second.body.jobs.map((job: { id: string }) => job.id)).toEqual(['100_2']);
+    expect(second.body.pagination).toEqual({ page: 2, pageSize: 1, totalItems: 2, totalPages: 2 });
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   test('Slurm failure becomes 503 without leaking internals', async () => {
