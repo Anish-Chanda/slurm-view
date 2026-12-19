@@ -51,10 +51,27 @@ describe('parseFilterInput', () => {
       .toEqual(['my job', 'another job']);
   });
 
-  test('unknown keys and empty values are ignored', () => {
+  test('an apostrophe in a name leaves subsequent fields in the query intact', () => {
+    const parsed = parseFilterInput(`name:"O'Connor training" name:O'Connor user:alice`);
+    expect(parsed.values).toEqual({ name: ["O'Connor training", "O'Connor"], user: ['alice'] });
+    expect(parsed.errors).toEqual([]);
+  });
+
+  test('ignores unknown keys and reports missing values for recognized keys', () => {
     const parsed = parseFilterInput('bogus:x user: user:bob');
     expect(parsed.values).toEqual({ user: ['bob'] });
     expect(parsed.validCount).toBe(1);
+    expect(parsed.errors).toEqual(['Enter a value for User.']);
+  });
+
+  test('reports overlong text and malformed quoted values in recognized fields', () => {
+    const parsed = parseFilterInput(`jobid:${'1'.repeat(65)} statereason:${'a'.repeat(129)} name:"train`);
+    expect(parsed.values).toEqual({});
+    expect(parsed.errors).toEqual([
+      'Job ID must be at most 64 characters.',
+      'State reason must be at most 128 characters.',
+      'Close the quoted value for Name.',
+    ]);
   });
 
   test('repeated fields append distinct values in input order', () => {

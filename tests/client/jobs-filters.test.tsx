@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { JOB_FILTER_MAX_VALUES } from '../../src/shared/api/v1/job-filters';
 import { JobsFilters } from '../../src/client/features/jobs/JobsFilters';
 import { EMPTY_FILTERS } from '../../src/client/features/jobs/filter-presets';
 import type { JobsFilterValues } from '../../src/client/features/jobs/filter-presets';
@@ -223,5 +224,46 @@ describe('JobsFilters', () => {
 
     await waitFor(() => expect(screen.getByText(/Invalid State "bananas"/)).toBeTruthy());
     expect(onFiltersChange).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['partition', 'gpu large', /Partition.*letters, numbers, underscores, or hyphens/],
+    ['name', 'x'.repeat(201), /Name must be at most 200 characters/],
+  ])('rejects an invalid %s from the field selector and preserves the draft', async (field, value, message) => {
+    const { onFiltersChange } = renderFilters();
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('combobox', { name: 'Filter value' });
+    await user.selectOptions(screen.getByLabelText('Filter field'), field);
+    await user.click(input);
+    await user.paste(value);
+    await user.keyboard('{Enter}');
+
+    const hint = screen.getByRole('status');
+    expect(hint.textContent).toMatch(message);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(input.value).toBe(value);
+    expect(onFiltersChange).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, 'gpu{Enter}');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, [field]: ['gpu'] });
+  });
+
+  test('counts distinct values against the limit and rejects an overflowing compound submission', async () => {
+    const accounts = Array.from({ length: JOB_FILTER_MAX_VALUES - 1 }, (_, index) => `lab${index}`);
+    const { onFiltersChange } = renderFilters(jest.fn(), { filters: { ...EMPTY_FILTERS, account: accounts } });
+    const user = userEvent.setup();
+    const input = screen.getByRole('combobox', { name: 'Filter value' });
+
+    await user.type(input, 'account:LAB0 account:extra account:overflow user:alice{Enter}');
+    expect(screen.getByRole('status').textContent).toContain(`Account supports up to ${JOB_FILTER_MAX_VALUES} values`);
+    expect(onFiltersChange).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, 'account:LAB0 account:extra user:alice{Enter}');
+    expect(onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_FILTERS, account: [...accounts, 'extra'], user: ['alice'] });
   });
 });

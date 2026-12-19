@@ -11,6 +11,7 @@ import {
   resetRuntimeConfigForTests,
 } from '../../../src/server/config/runtime-config.js';
 import type { SlurmRunFn } from '../../../src/server/adapters/slurm/context.js';
+import { JOB_FILTER_MAX_VALUES } from '../../../src/shared/api/v1/job-filters.js';
 import { formattedSqueue } from './formatted-squeue-fixture.js';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
@@ -203,6 +204,22 @@ describe('GET /api/v1/jobs', () => {
     expect(second.body.jobs.map((job: { id: string }) => job.id)).toEqual(['100_2']);
     expect(second.body.pagination).toEqual({ page: 2, pageSize: 1, totalItems: 2, totalPages: 2 });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('accepts the per-field value limit and rejects longer query lists', async () => {
+    const run = fixtureRun();
+    const app = createApp({ jobsCache: new JobsCache({ parser: 'v0.0.45', run }) });
+    const query = Array.from({ length: JOB_FILTER_MAX_VALUES }, (_, index) => `id=${101 + index}`).join('&');
+
+    const rejected = await request(app).get('/api/v1/jobs').query(query + '&id=999');
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.detail).toContain('id:');
+    expect(rejected.body.detail).toContain(String(JOB_FILTER_MAX_VALUES));
+    expect(run).not.toHaveBeenCalled();
+
+    const accepted = await request(app).get('/api/v1/jobs').query(query);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.jobs.map((job: { id: string }) => job.id)).toEqual(['101', '103']);
   });
 
   test('Slurm failure becomes 503 without leaking internals', async () => {

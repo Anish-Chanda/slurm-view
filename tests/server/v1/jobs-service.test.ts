@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { parseJobsStdout } from '../../../src/server/adapters/slurm/jobs.js';
 import type { QueueJob } from '../../../src/server/models/queue-job.js';
 import type { JobSnapshot } from '../../../src/server/cache/jobs-cache.js';
-import { JobsService } from '../../../src/server/services/jobs-service.js';
+import { JobsService, applyJobsFilter } from '../../../src/server/services/jobs-service.js';
 import type { JobsFilter, JobsSource } from '../../../src/server/services/jobs-service.js';
 import { formattedSqueue } from './formatted-squeue-fixture.js';
 
@@ -120,6 +120,27 @@ describe('JobsService.listJobs', () => {
     await expect(
       service.listJobs({ stateReason: ['res*es'] }, PAGE).then((r) => r.jobs.map((j) => j.id))
     ).resolves.toEqual(['100_2']);
+  });
+
+  test('compiles each distinct wildcard once per filter operation', () => {
+    const [job] = loadJobs();
+    const jobs = [
+      { ...job, id: '1', name: 'Train.v2', stateReason: 'Resources' },
+      { ...job, id: '2', name: 'trainXv2', stateReason: 'Resources' },
+      { ...job, id: '3', name: 'other-task', stateReason: 'Priority' },
+      { ...job, id: '4', name: 'other-task', stateReason: null },
+    ];
+    const regex = jest.spyOn(globalThis, 'RegExp');
+    try {
+      const result = applyJobsFilter(jobs, {
+        name: ['train.*', 'TRAIN.*', 'other'],
+        stateReason: ['Res*', 'Prio*'],
+      });
+      expect(regex.mock.calls).toEqual([['^train\\..*$', 'i'], ['^Res.*$', 'i'], ['^Prio.*$', 'i']]);
+      expect(result.map(({ id }) => id)).toEqual(['1', '3']);
+    } finally {
+      regex.mockRestore();
+    }
   });
 
   test('userExact matches the full username case-sensitively', async () => {

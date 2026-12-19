@@ -1,29 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { JOB_FILTER_FIELDS } from '../../../shared/api/v1/job-filters.ts';
+import { JOB_FILTER_FIELDS, JOB_FILTER_MAX_VALUES } from '../../../shared/api/v1/job-filters.ts';
 import type { JobFilterField as CanonicalKey } from '../../../shared/api/v1/job-filters.ts';
 import type { JobFilterPreset } from '../../../shared/api/v1/ui-settings.ts';
 import { appendFilterValues } from './filter-presets.ts';
 import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
 import {
+  FILTER_LABELS,
+  addDraftFilterValue,
   getSuggestions,
   getWordAtCursor,
   insertSuggestion,
-  invalidStateMessage,
   isCompoundFilterText,
   parseFilterInput,
-  parseStateValue,
 } from './filter-syntax.ts';
 import type { FilterSuggestion } from './filter-syntax.ts';
-
-const FILTER_LABELS: Record<CanonicalKey, string> = {
-  id: 'Job ID',
-  partition: 'Partition',
-  name: 'Name',
-  user: 'User',
-  account: 'Account',
-  state: 'State',
-  stateReason: 'State reason',
-};
 
 const FIELD_OPTIONS: Array<{ value: CanonicalKey; label: string }> = [
   { value: 'id', label: 'Job ID' },
@@ -52,8 +42,13 @@ function FilterChip({ label, values, onRemove }: {
   values?: readonly string[];
   onRemove: (index: number) => void;
 }) {
+  const multiple = (values?.length ?? 0) > 1;
   return (
-    <span className="inline-flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-md border border-slate-200 bg-white py-0.5 pr-0.5 pl-2 text-xs leading-5 text-slate-700">
+    <span
+      role={multiple ? 'group' : undefined}
+      aria-label={multiple ? `${label} filter` : undefined}
+      className="inline-flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-md border border-slate-200 bg-white py-0.5 pr-0.5 pl-2 text-xs leading-5 text-slate-700"
+    >
       {(values ?? [undefined]).map((value, index) => (
         <span key={value ?? label} className="inline-flex min-w-0 max-w-full items-center gap-1">
           {index > 0 ? <span className="shrink-0 text-[10px] text-slate-500">OR</span> : null}
@@ -63,7 +58,7 @@ function FilterChip({ label, values, onRemove }: {
           </span>
           <button
             type="button"
-            aria-label={values && values.length > 1 ? `Remove ${label} filter value ${value}` : `Remove ${label} filter`}
+            aria-label={multiple ? `Remove ${label} filter value ${value}` : `Remove ${label} filter`}
             className={REMOVE_CLASS}
             onClick={() => onRemove(index)}
           >
@@ -120,6 +115,7 @@ function JobsFilters({
   const inputRef = useRef<HTMLInputElement>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listboxId = useId();
+  const hintId = useId();
 
   useEffect(() => {
     return () => {
@@ -171,21 +167,24 @@ function JobsFilters({
       setHint(parsed.errors.join(' '));
       return;
     }
-    if (parsed.validCount > 0) {
-      onFiltersChange(appendFilterValues(filters, parsed.values));
-    } else if (parsed.hasColon) {
-      setHint('Invalid format! Use: key1:value1 key2:value2');
-      return;
-    } else if (selectedField === 'state') {
-      const state = parseStateValue(trimmed);
-      if (state === null) {
-        setHint(invalidStateMessage(trimmed));
+    if (parsed.validCount === 0) {
+      if (parsed.hasColon) {
+        setHint('Invalid format! Use: key1:value1 key2:value2');
         return;
       }
-      onFiltersChange(appendFilterValues(filters, { state: [state] }));
-    } else {
-      onFiltersChange(appendFilterValues(filters, { [selectedField]: [trimmed] }));
+      const error = addDraftFilterValue(parsed.values, selectedField, trimmed);
+      if (error) {
+        setHint(error);
+        return;
+      }
     }
+    const next = appendFilterValues(filters, parsed.values);
+    const overLimit = JOB_FILTER_FIELDS.find((key) => next[key].length > JOB_FILTER_MAX_VALUES);
+    if (overLimit) {
+      setHint(`${FILTER_LABELS[overLimit]} supports up to ${JOB_FILTER_MAX_VALUES} values.`);
+      return;
+    }
+    onFiltersChange(next);
     setDraft('');
   }
 
@@ -260,6 +259,7 @@ function JobsFilters({
           onChange={(event) => {
             const next = event.target.value as CanonicalKey;
             setField(next);
+            setHint(null);
             refreshSuggestions(draft, inputRef.current?.selectionStart ?? draft.length, next);
           }}
         >
@@ -277,6 +277,8 @@ function JobsFilters({
             placeholder="Filter value or 'key1:value1 key2:value2' for multiple"
             autoComplete="off"
             role="combobox"
+            aria-invalid={hint !== null || undefined}
+            aria-describedby={hint !== null ? hintId : undefined}
             aria-expanded={dropdownOpen}
             aria-controls={listboxId}
             aria-activedescendant={
@@ -372,7 +374,7 @@ function JobsFilters({
         </button>
       </form>
       {hint !== null ? (
-        <p className="mt-2 text-sm text-red-600" role="status">
+        <p id={hintId} className="mt-2 text-sm text-red-600" role="status">
           {hint}
         </p>
       ) : null}

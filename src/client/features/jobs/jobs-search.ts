@@ -2,11 +2,11 @@ import { JOB_STATES, JOBS_PAGE_DEFAULT, JOBS_PAGE_SIZE_DEFAULT } from '../../../
 import type { JobState } from '../../../shared/api/v1/jobs.ts';
 import {
   JOB_FILTER_FIELDS,
-  JOB_FILTER_MAX_LENGTHS,
-  JOB_FILTER_PARTITION_PATTERN,
+  JOB_FILTER_MAX_VALUES,
+  isJobFilterTextValue,
   uniqueFilterValues,
 } from '../../../shared/api/v1/job-filters.ts';
-import type { JobFilterCriteria, JobFilterField } from '../../../shared/api/v1/job-filters.ts';
+import type { JobFilterCriteria } from '../../../shared/api/v1/job-filters.ts';
 import { JOB_FILTER_PRESET_ID_PATTERN } from '../../../shared/api/v1/ui-settings.ts';
 import { EMPTY_FILTERS } from './filter-presets.ts';
 import type { ActivePreset, JobsFilterValues } from './filter-presets.ts';
@@ -49,13 +49,6 @@ function readFilterValues(raw: unknown): string[] {
   return values.filter((value) => typeof value === 'string').map((value) => value.trim()).filter(Boolean);
 }
 
-function readTextFilter(field: Exclude<JobFilterField, 'state'>, values: string[]): string[] {
-  const valid = values.filter((value) => field === 'partition'
-    ? JOB_FILTER_PARTITION_PATTERN.test(value)
-    : value.length <= JOB_FILTER_MAX_LENGTHS[field]);
-  return uniqueFilterValues(field, valid);
-}
-
 function parseDashboardSearch(search: Record<string, unknown>): DashboardSearch {
   const pageSize = readPositiveInt(search.pageSize, JOBS_PAGE_SIZE_DEFAULT);
   const params: DashboardSearch = {
@@ -65,10 +58,11 @@ function parseDashboardSearch(search: Record<string, unknown>): DashboardSearch 
   for (const field of JOB_FILTER_FIELDS) {
     const values = readFilterValues(search[field]);
     if (field === 'state') {
-      const states = uniqueFilterValues(field, values.filter(isJobState));
+      const states = uniqueFilterValues(field, values.filter(isJobState)).slice(0, JOB_FILTER_MAX_VALUES);
       if (states.length) params.state = states;
     } else {
-      const texts = readTextFilter(field, values);
+      const valid = values.filter((value) => isJobFilterTextValue(field, value));
+      const texts = uniqueFilterValues(field, valid).slice(0, JOB_FILTER_MAX_VALUES);
       if (texts.length) params[field] = texts;
     }
   }

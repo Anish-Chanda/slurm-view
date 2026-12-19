@@ -31,56 +31,48 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.+^${}()|[\]\\?]/g, '\\$&');
 }
 
-function matchesWildcard(value: string, pattern: string): boolean {
-  const source = pattern
-    .split('*')
-    .map((part) => escapeRegExp(part))
-    .join('.*');
-  return new RegExp(`^${source}$`, 'i').test(value);
+type ValueMatcher = (value: string | null) => boolean;
+
+function exactMatcher(filter: string): ValueMatcher {
+  return (value) => value === filter;
 }
 
-function equals(value: string | null, filter: string): boolean {
-  return value !== null && value === filter.trim();
+function caseInsensitiveExactMatcher(filter: string): ValueMatcher {
+  const needle = filter.toLowerCase();
+  return (value) => value !== null && value.toLowerCase() === needle;
 }
 
-function equalsIgnoreCase(value: string | null, filter: string): boolean {
-  return value !== null && value.toLowerCase() === filter.trim().toLowerCase();
+function substringMatcher(filter: string): ValueMatcher {
+  const needle = filter.toLowerCase();
+  return (value) => value !== null && value.toLowerCase().includes(needle);
 }
 
-function containsIgnoreCase(value: string | null, filter: string): boolean {
-  return value !== null && value.toLowerCase().includes(filter.trim().toLowerCase());
+function substringOrWildcardMatcher(filter: string): ValueMatcher {
+  if (!filter.includes('*')) return substringMatcher(filter);
+  const source = filter.split('*').map(escapeRegExp).join('.*');
+  const pattern = new RegExp(`^${source}$`, 'i');
+  return (value) => value !== null && pattern.test(value);
 }
 
-function containsOrWildcard(value: string | null, filter: string): boolean {
-  if (value === null) {
-    return false;
-  }
-  const trimmed = filter.trim();
-  if (trimmed.includes('*')) {
-    return matchesWildcard(value, trimmed);
-  }
-  return containsIgnoreCase(value, trimmed);
-}
-
-const fieldMatchers = {
-  id: equals,
-  partition: equalsIgnoreCase,
-  name: containsOrWildcard,
-  user: containsIgnoreCase,
-  account: containsIgnoreCase,
-  state: equals,
-  stateReason: containsOrWildcard,
+const prepareFieldMatcher = {
+  id: exactMatcher,
+  partition: caseInsensitiveExactMatcher,
+  name: substringOrWildcardMatcher,
+  user: substringMatcher,
+  account: substringMatcher,
+  state: exactMatcher,
+  stateReason: substringOrWildcardMatcher,
 };
 
 function applyJobsFilter(jobs: readonly QueueJob[], filter: JobsFilter): QueueJob[] {
   const activeFields = JOB_FILTER_FIELDS.flatMap((field) => {
-    const values = uniqueFilterValues(field, (filter[field] ?? []).filter((value) => value.trim() !== ''));
-    return values.length > 0 ? [{ field, values, matches: fieldMatchers[field] }] : [];
+    const values = uniqueFilterValues(field, (filter[field] ?? []).map((value) => value.trim()).filter(Boolean));
+    return values.length > 0 ? [{ field, matchers: values.map(prepareFieldMatcher[field]) }] : [];
   });
   const username = filter.userExact?.trim();
   return jobs.filter((job) =>
-    (!username || equals(job.user, username)) &&
-    activeFields.every(({ field, values, matches }) => values.some((value) => matches(job[field], value)))
+    (!username || job.user === username) &&
+    activeFields.every(({ field, matchers }) => matchers.some((matches) => matches(job[field])))
   );
 }
 

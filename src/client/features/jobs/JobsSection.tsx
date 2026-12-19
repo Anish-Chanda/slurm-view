@@ -112,9 +112,8 @@ function JobsSection() {
   } : undefined;
 
   function handleFiltersChange(next: JobsFilterValues) {
-    const validated = readDashboardSearch(dashboardSearchParams(next, page, pageSize)).filters;
-    if (filtersEqual(filters, validated)) return;
-    commitSearch(validated, 1, pageSize, updatePresetOwnership(activePreset, filters, validated));
+    if (filtersEqual(filters, next)) return;
+    commitSearch(next, 1, pageSize, updatePresetOwnership(activePreset, filters, next));
   }
 
   function handlePresetSelect(preset: JobFilterPreset) {

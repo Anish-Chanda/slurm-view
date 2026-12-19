@@ -467,10 +467,9 @@ describe('JobsSection', () => {
     await user.type(input, 'bob{Enter}');
     await screen.findByText('job-1');
     expect(router.state.location.search).toMatchObject({ page: 1, user: ['alice', 'bob'] });
-    const first = screen.getByRole('button', { name: 'Remove User filter value alice' });
-    const second = screen.getByRole('button', { name: 'Remove User filter value bob' });
-    const chip = first.parentElement!.parentElement!;
-    expect(chip.contains(second)).toBe(true);
+    const chip = screen.getByRole('group', { name: 'User filter' });
+    expect(within(chip).getByRole('button', { name: 'Remove User filter value alice' })).toBeTruthy();
+    const second = within(chip).getByRole('button', { name: 'Remove User filter value bob' });
     expect(within(chip).getAllByText('User:')).toHaveLength(1);
     expect(within(chip).getByText('OR')).toBeTruthy();
 
@@ -483,11 +482,34 @@ describe('JobsSection', () => {
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(input);
     expect(router.state.location.search).toMatchObject({ page: 1, user: ['alice'] });
+    expect(screen.queryByRole('group', { name: 'User filter' })).toBeNull();
     expect(screen.queryByText('OR')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Remove User filter' }));
     expect(router.state.location.search).toEqual({ page: 1, pageSize: 20 });
     expect(screen.queryByTitle('User: alice')).toBeNull();
+  });
+
+  test('invalid values in compound input leave filters, preset ownership, and page untouched', async () => {
+    const fetchMock = setupFetch(
+      () => okJson(jobsPage(['101'], 2, 20, 80)),
+      () => settingsWithPresets([GPU_PRESET]),
+    );
+    const { router } = renderSection('/?page=2&preset=lab-gpu&presetFields=partition&partition=gpu');
+    const preset = await screen.findByRole('group', { name: 'Lab GPU Jobs preset' });
+    await screen.findByText('job-101');
+    const initialSearch = router.state.location.href;
+    const input = screen.getByRole('combobox', { name: 'Filter value' });
+    fetchMock.mockClear();
+
+    await userEvent.setup().type(input, 'partition:gpu-large partition:invalid* user:bob{Enter}');
+
+    expect(screen.getByRole('status').textContent).toMatch(/Partition.*only letters/);
+    expect(router.state.location.href).toBe(initialSearch);
+    expect(within(preset).getByTitle('Partition: gpu')).toBeTruthy();
+    expect(screen.queryByTitle('Partition: gpu-large')).toBeNull();
+    expect(screen.queryByTitle('User: bob')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('invalid colon input shows a hint and commits nothing', async () => {

@@ -130,6 +130,8 @@ User configuration is loaded before the bundled defaults, so values defined ther
 
 Add multiple values to any queue filter. A job must match **one value within each field** and **every field you have added**. Each field appears as one chip, and you can remove its values individually. Adding a value you already selected leaves the filter unchanged.
 
+Each field supports up to 10 values in the queue, jobs API, and presets. Bookmarks keep the first 10 distinct valid values per field.
+
 You can also enter several filters together using `field:value` syntax. Repeat a field to add alternatives, and quote values that contain spaces, such as `name:"training run"`.
 
 ```text

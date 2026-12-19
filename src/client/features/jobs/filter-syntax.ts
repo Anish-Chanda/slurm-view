@@ -1,7 +1,17 @@
 import { JOB_STATES } from '../../../shared/api/v1/jobs.ts';
 import type { JobState } from '../../../shared/api/v1/jobs.ts';
-import { JOB_FILTER_FIELDS, uniqueFilterValues } from '../../../shared/api/v1/job-filters.ts';
+import { JOB_FILTER_FIELDS, JOB_FILTER_MAX_LENGTHS, isJobFilterTextValue, uniqueFilterValues } from '../../../shared/api/v1/job-filters.ts';
 import type { JobFilterCriteria, JobFilterField as CanonicalKey } from '../../../shared/api/v1/job-filters.ts';
+
+const FILTER_LABELS: Record<CanonicalKey, string> = {
+  id: 'Job ID',
+  partition: 'Partition',
+  name: 'Name',
+  user: 'User',
+  account: 'Account',
+  state: 'State',
+  stateReason: 'State reason',
+};
 
 const KEY_ALIASES: Record<string, CanonicalKey> = {
   id: 'id',
@@ -59,13 +69,15 @@ function stripSurroundingQuotes(value: string): string {
 function splitFilterTokens(filterString: string): string[] {
   const pairs: string[] = [];
   let current = '';
-  let inQuotes = false;
+  let quote: '"' | "'" | null = null;
   for (let index = 0; index < filterString.length; index++) {
     const char = filterString[index];
-    if (char === '"' || char === "'") {
-      inQuotes = !inQuotes;
-      current += char;
-    } else if (char === ' ' && !inQuotes) {
+    if (char === quote) {
+      quote = null;
+    } else if (quote === null && (char === '"' || char === "'") && current.indexOf(':') === current.length - 1) {
+      quote = char;
+    }
+    if (char === ' ' && quote === null) {
       if (current.trim() !== '') {
         pairs.push(current.trim());
         current = '';
@@ -94,6 +106,24 @@ function invalidStateMessage(value: string): string {
   return `Invalid State "${value}". Valid states: ${JOB_STATES.join(', ')}.`;
 }
 
+function addDraftFilterValue(values: JobFilterCriteria, field: CanonicalKey, value: string): string | undefined {
+  if (!value) return `Enter a value for ${FILTER_LABELS[field]}.`;
+  if (field === 'state') {
+    const state = parseStateValue(value);
+    if (state === null) return invalidStateMessage(value);
+    (values.state ??= []).push(state);
+  } else {
+    if (!isJobFilterTextValue(field, value)) {
+      if (field === 'partition') {
+        return `Partition must be at most ${JOB_FILTER_MAX_LENGTHS.partition} characters and use only letters, numbers, underscores, or hyphens.`;
+      }
+      return `${FILTER_LABELS[field]} must be at most ${JOB_FILTER_MAX_LENGTHS[field]} characters.`;
+    }
+    (values[field] ??= []).push(value);
+  }
+  return undefined;
+}
+
 interface ParsedFilterInput {
   values: JobFilterCriteria;
   validCount: number;
@@ -107,22 +137,18 @@ function parseFilterInput(text: string): ParsedFilterInput {
   const hasColon = text.includes(':');
   for (const token of splitFilterTokens(text)) {
     const colonIndex = token.indexOf(':');
-    if (colonIndex <= 0 || colonIndex >= token.length - 1) continue;
+    if (colonIndex <= 0) continue;
     const rawKey = token.substring(0, colonIndex).trim().toLowerCase();
     if (!Object.hasOwn(KEY_ALIASES, rawKey)) continue;
     const canonical = KEY_ALIASES[rawKey];
-    const value = stripSurroundingQuotes(token.substring(colonIndex + 1).trim()).trim();
-    if (!value) continue;
-    if (canonical === 'state') {
-      const state = parseStateValue(value);
-      if (state === null) {
-        errors.push(invalidStateMessage(value));
-        continue;
-      }
-      (values.state ??= []).push(state);
-    } else {
-      (values[canonical] ??= []).push(value);
+    const rawValue = token.substring(colonIndex + 1).trim();
+    if ((rawValue.startsWith('"') || rawValue.startsWith("'")) &&
+        (rawValue.length < 2 || !rawValue.endsWith(rawValue[0]))) {
+      errors.push(`Close the quoted value for ${FILTER_LABELS[canonical]}.`);
+      continue;
     }
+    const error = addDraftFilterValue(values, canonical, stripSurroundingQuotes(rawValue).trim());
+    if (error) errors.push(error);
   }
   for (const field of JOB_FILTER_FIELDS) {
     const entries = values[field];
@@ -244,12 +270,13 @@ function insertSuggestion(
 }
 
 export {
+  FILTER_LABELS,
   KEY_SUGGESTIONS,
   STATE_REASON_SUGGESTIONS,
+  addDraftFilterValue,
   getSuggestions,
   getWordAtCursor,
   insertSuggestion,
-  invalidStateMessage,
   isCompoundFilterText,
   parseFilterInput,
   parseStateValue,

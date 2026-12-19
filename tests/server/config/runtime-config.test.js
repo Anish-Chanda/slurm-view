@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
 const { loadRuntimeConfig, resetRuntimeConfigForTests } = require('../../../src/server/config/runtime-config');
+const { JOB_FILTER_MAX_VALUES } = require('../../../src/shared/api/v1/job-filters');
 
 function createTempConfigDir() {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'slurm-view-config-'));
@@ -156,6 +157,7 @@ describe('runtime config loader', () => {
             { user: '  ' }, { partition: '' }, { account: [] }, { name: { match: 'train' } },
             { user: ['alice', '  '] }, { state: ['PENDING', 'bogus'] }, { id: ['101', 102] },
             { name: ['train', 'a'.repeat(201)] }, { partition: [['gpu']] },
+            { account: Array.from({ length: JOB_FILTER_MAX_VALUES + 1 }, (_, index) => `lab${index}`) },
             { partition: 'gpu', page: 1 }, { partition: 'gpu', pageSize: 20 },
             { user: 'alice', myJobs: true }, { userExact: 'alice' }, [{ user: 'alice' }]
         ].map((filters) => ({ id: 'preset', label: 'Example', filters }))

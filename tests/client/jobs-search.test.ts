@@ -1,4 +1,5 @@
 import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router';
+import { JOB_FILTER_MAX_VALUES } from '../../src/shared/api/v1/job-filters';
 import { EMPTY_FILTERS } from '../../src/client/features/jobs/filter-presets';
 import {
   dashboardSearchParams,
@@ -76,6 +77,16 @@ describe('parseDashboardSearch', () => {
       state: ['RUNNING', 'PENDING'], name: ['my job', '*train'],
     });
     expect(parseDashboardSearch(search)).toEqual(search);
+  });
+
+  test('keeps the first valid distinct values up to the limit in external bookmarks', () => {
+    const partitions = Array.from({ length: JOB_FILTER_MAX_VALUES + 2 }, (_, index) => `gpu-${index}`);
+    const search = parseDashboardSearch(defaultParseSearch(defaultStringifySearch({
+      page: 2, partition: ['bad value', 'GPU-0', ...partitions], user: 'alice',
+    })));
+    expect(search).toEqual({
+      page: 2, pageSize: 20, partition: ['GPU-0', ...partitions.slice(1, JOB_FILTER_MAX_VALUES)], user: ['alice'],
+    });
   });
 });
 
