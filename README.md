@@ -126,9 +126,23 @@ Users can override those defaults without modifying the application itself by pl
 ```
 User configuration is loaded before the bundled defaults, so values defined there take precedence.
 
+### Job queue filters
+
+Add multiple values to any queue filter. A job must match **one value within each field** and **every field you have added**. Each field appears as one chip, and you can remove its values individually. Adding a value you already selected leaves the filter unchanged.
+
+You can also enter several filters together using `field:value` syntax. Repeat a field to add alternatives, and quote values that contain spaces, such as `name:"training run"`.
+
+```text
+partition:gpu partition:gpu-large state:RUNNING state:PENDING
+```
+
+This matches running or pending jobs in either GPU partition. The jobs API accepts the same filters as repeated query parameters, for example `?partition=gpu&partition=gpu-large&state=RUNNING&state=PENDING`. A single query parameter still works for each field.
+
 ### My Jobs filter
 
 Slurm View enables the **My Jobs** queue filter by default because it primarily targets Open OnDemand deployments, where the application process runs as the signed-in user. The filter matches jobs whose Slurm username exactly matches the operating system username resolved.
+
+When My Jobs is active, a job must also satisfy any User values and other queue filters you selected.
 
 For My Jobs to behave as intended, the username of the process running Slurm View must correspond to the visitor's Slurm username. Standalone deployments that run under a shared service account should explicitly disable the feature:
 
@@ -144,7 +158,8 @@ When disabled, the My Jobs button is hidden and My Jobs requests are rejected.
 ### Job filter presets
 
 Job filter presets are named collections of filters that provide quick access to commonly used job queue views. No presets are configured by default. Administrators can define site-wide presets in the installation's config.d/ directory, while users can define their own in ~/.local/slurm-view/config.d/.
-Example:
+
+Each preset field accepts a single value or a YAML list. Adding or removing a value in a preset field makes that field independent. Removing the preset clears only the fields it still controls.
 
 ```yaml
 ui:
@@ -155,11 +170,15 @@ ui:
         filters:
           account: engineering
 
-      - id: gpu-running
-        label: Running GPU Jobs
+      - id: gpu-jobs
+        label: GPU Jobs
         filters:
-          partition: gpu
-          state: RUNNING
+          partition:
+            - gpu
+            - gpu-large
+          state:
+            - RUNNING
+            - PENDING
 
       - id: pending-resources
         label: Waiting for Resources
