@@ -27,4 +27,14 @@ export default {
   setupFiles: ['<rootDir>/tests/setup-web-globals.js'],
   // Jest must transform these ESM-only packages before loading them.
   transformIgnorePatterns: ['/node_modules/(?!(@tanstack|d3|d3-.*|delaunator|internmap|robust-predicates)/)'],
+
+  // add test coverage global threshold
+  coverageThreshold: {
+    global: {
+      statements: 80,
+      branches: 70,
+      functions: 80,
+      lines: 80,
+    },
+  },
 };
