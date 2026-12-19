@@ -72,9 +72,15 @@ function ResourceUsageSkeleton() {
   );
 }
 
-// seff reports execution measurements only for completed jobs. Percentages
+// seff reports execution measurements for terminal jobs that ran. Percentages
 // are measurements, not ratings.
-function ResourceUsage({ jobId }: { jobId: string }) {
+function ResourceUsage({
+  jobId,
+  unsuccessful = false,
+}: {
+  jobId: string;
+  unsuccessful?: boolean;
+}) {
   const efficiencyQuery = useQuery(efficiencyQueryOptions(jobId));
 
   let body: ReactNode;
@@ -106,6 +112,11 @@ function ResourceUsage({ jobId }: { jobId: string }) {
   return (
     <section id="resource-usage" aria-label="Resource usage">
       <h2 className="text-base font-semibold tracking-tight text-gray-900">Resource usage</h2>
+      {unsuccessful ? (
+        <p role="note" className="mt-1 text-xs text-gray-500">
+          Accounting data may be incomplete because this job ended unsuccessfully.
+        </p>
+      ) : null}
       <div className="mt-3">{body}</div>
       {efficiencyQuery.data !== undefined && efficiencyQuery.isError ? (
         <div className="mt-3">
