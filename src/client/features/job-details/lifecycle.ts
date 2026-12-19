@@ -1,4 +1,8 @@
-import type { JobDto, JobState } from '../../../shared/api/v1/jobs.ts';
+import {
+  TERMINAL_JOB_STATES,
+  type JobDto,
+  type JobState,
+} from '../../../shared/api/v1/jobs.ts';
 
 function parseTimeMs(iso: string | null): number | null {
   if (iso === null) {
@@ -69,20 +73,10 @@ function remainingSeconds(
 
 // Zero-valued exit fields can appear on active jobs. Require a terminal state
 // before treating exit or usage data as meaningful; UNKNOWN is not terminal.
-const TERMINAL_STATES: ReadonlySet<JobState> = new Set([
-  'BOOT_FAIL',
-  'CANCELLED',
-  'COMPLETED',
-  'DEADLINE',
-  'FAILED',
-  'NODE_FAIL',
-  'OUT_OF_MEMORY',
-  'PREEMPTED',
-  'TIMEOUT',
-]);
+const TERMINAL_STATE_SET: ReadonlySet<JobState> = new Set(TERMINAL_JOB_STATES);
 
 function isTerminalState(state: JobState): boolean {
-  return TERMINAL_STATES.has(state);
+  return TERMINAL_STATE_SET.has(state);
 }
 
 export { isTerminalState, parseTimeMs, queueWaitSeconds, remainingSeconds, runtimeSeconds, waitingSeconds };

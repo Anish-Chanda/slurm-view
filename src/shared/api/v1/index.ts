@@ -1,6 +1,10 @@
 export { ProblemCode, ProblemDefinitions, createProblemDetails } from './common.js';
 export type { ProblemDefinition, ProblemDetails, ProblemDetailsFor, ProblemType } from './common.js';
 export type { HealthResponse } from './health.js';
+export {
+  isEfficiencyEligibleJob,
+  requiresIncompleteAccountingNote,
+} from './efficiency.js';
 export type { CpuEfficiencyDto, EfficiencyResponse, MemoryEfficiencyDto } from './efficiency.js';
 export type {
   AllocatedResourcesDto,
@@ -18,7 +22,18 @@ export type {
   RequestedResourcesDto,
   TimeLimitDto,
 } from './jobs.js';
-export { CANONICAL_JOB_ID_PATTERN, JOB_STATES, JOBS_PAGE_DEFAULT, JOBS_PAGE_SIZE_DEFAULT, JOBS_PAGE_SIZE_MAX } from './jobs.js';
+export {
+  CANONICAL_JOB_ID_PATTERN,
+  JOB_STATES,
+  JOBS_PAGE_DEFAULT,
+  JOBS_PAGE_SIZE_DEFAULT,
+  JOBS_PAGE_SIZE_MAX,
+  NON_FINAL_JOB_STATE_FLAGS,
+  TERMINAL_JOB_STATES,
+  UNSUCCESSFUL_TERMINAL_JOB_STATES,
+  isTerminalJobState,
+  isUnsuccessfulTerminalJobState,
+} from './jobs.js';
 export type {
   PendingAnalysisDto,
   PendingAnalysisResponse,

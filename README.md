@@ -83,6 +83,8 @@ For association limits, Slurm View shows CPU, memory, and GPU constraints across
 
 Completed jobs can include CPU and memory efficiency information from `seff`, making it easier to spot jobs that requested substantially more resources than they used.
 
+Unsuccessful jobs that ran, such as failed, timed-out, cancelled, out-of-memory, node-failed, or preempted jobs, also show available efficiency data with a note that accounting may be incomplete. Boot failures, active or requeuing jobs, and jobs that never started do not request efficiency reports.
+
 ### Job arrays
 
 When accounting data is available, array jobs include a task map showing completed, running, pending, and failed tasks at a glance.

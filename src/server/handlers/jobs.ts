@@ -229,7 +229,7 @@ function resolveArrayOverview(job: Job, jobsCache?: JobsCache): ArrayOverviewDto
   return snapshot ? summarizeLiveSiblings(snapshot.byArrayJobId.get(job.arrayJobId) ?? []) : null;
 }
 
-export { createJobArrayHandler, createJobDetailsHandler, createJobsHandler, jobsQuerySchema, toJobDetailsResponse, toJobDto, toJobSummaryDto, toJobsResponse };
+export { createJobArrayHandler, createJobDetailsHandler, createJobsHandler, isMissingTargetedJob, jobsQuerySchema, toJobDetailsResponse, toJobDto, toJobSummaryDto, toJobsResponse };
 export type { JobsQuery };
 
 const ARRAY_JOB_ID_PATTERN = /^[1-9]\d*$/;

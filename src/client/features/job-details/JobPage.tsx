@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { JobDto } from '../../../shared/api/v1/jobs.ts';
+import {
+  isEfficiencyEligibleJob,
+  requiresIncompleteAccountingNote,
+} from '../../../shared/api/v1/efficiency.ts';
 import { ApiError, errorMessage } from '../../api/client.ts';
 import { jobDetailQueryOptions } from '../../api/job-details.ts';
 import { ErrorPanel } from '../../components/ErrorPanel.tsx';
@@ -77,7 +81,12 @@ function JobDetailsContent({ job, arrayThrottle, updatedAt }: { job: JobDto; arr
       <div className="mt-8 grid grid-cols-12 gap-x-10 gap-y-10">
         <div className="col-span-12 space-y-10 xl:col-span-7">
           <Resources job={job} />
-          {job.state === 'COMPLETED' ? <ResourceUsage jobId={job.id} /> : null}
+          {isEfficiencyEligibleJob(job) ? (
+            <ResourceUsage
+              jobId={job.id}
+              unsuccessful={requiresIncompleteAccountingNote(job)}
+            />
+          ) : null}
         </div>
         <div className="col-span-12 xl:col-span-5">
           <TimingScheduling job={job} snapshotMs={snapshotMs} />

@@ -18,6 +18,45 @@ export const JOB_STATES = [
 
 export type JobState = (typeof JOB_STATES)[number];
 
+// Terminal states are all recognized states in which Slurm has stopped the job.
+// UNKNOWN does not prove termination, and active states are not terminal.
+export const UNSUCCESSFUL_TERMINAL_JOB_STATES = [
+  'BOOT_FAIL',
+  'CANCELLED',
+  'DEADLINE',
+  'FAILED',
+  'NODE_FAIL',
+  'OUT_OF_MEMORY',
+  'PREEMPTED',
+  'TIMEOUT',
+] as const satisfies readonly JobState[];
+
+export const TERMINAL_JOB_STATES = [
+  'COMPLETED',
+  ...UNSUCCESSFUL_TERMINAL_JOB_STATES,
+] as const satisfies readonly JobState[];
+
+// These flags mean Slurm has not finished recording the job's final outcome.
+export const NON_FINAL_JOB_STATE_FLAGS = [
+  'COMPLETING',
+  'REQUEUED',
+  'REQUEUE_FED',
+  'REQUEUE_HOLD',
+] as const;
+
+const TERMINAL_JOB_STATE_SET: ReadonlySet<string> = new Set(TERMINAL_JOB_STATES);
+const UNSUCCESSFUL_TERMINAL_JOB_STATE_SET: ReadonlySet<string> = new Set(
+  UNSUCCESSFUL_TERMINAL_JOB_STATES
+);
+
+export function isTerminalJobState(state: JobState): boolean {
+  return TERMINAL_JOB_STATE_SET.has(state);
+}
+
+export function isUnsuccessfulTerminalJobState(state: JobState): boolean {
+  return UNSUCCESSFUL_TERMINAL_JOB_STATE_SET.has(state);
+}
+
 export type TimeLimitDto = { kind: 'finite'; seconds: number } | { kind: 'infinite' } | null;
 
 export interface GpuBreakdownDto {

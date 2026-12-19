@@ -1,4 +1,9 @@
-import { JOB_STATES } from '../../shared/api/v1/jobs.js';
+import {
+  JOB_STATES,
+  TERMINAL_JOB_STATES,
+  isTerminalJobState,
+  isUnsuccessfulTerminalJobState,
+} from '../../shared/api/v1/jobs.js';
 
 // Client and server use the state vocabulary defined by the shared v1 contract.
 const JOB_BASE_STATES = JOB_STATES;
@@ -97,4 +102,10 @@ export type {
   JobStateFlag,
   TimeLimit,
 };
-export { JOB_BASE_STATES, JOB_STATE_FLAGS };
+export {
+  JOB_BASE_STATES,
+  JOB_STATE_FLAGS,
+  TERMINAL_JOB_STATES,
+  isTerminalJobState,
+  isUnsuccessfulTerminalJobState,
+};
