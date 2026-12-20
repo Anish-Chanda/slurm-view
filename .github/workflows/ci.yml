@@ -52,14 +52,15 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: error
           retention-days: 1
+
       - name: Upload coverage to Coveralls
-          if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-          uses: coverallsapp/github-action@v2.3.8
-          with:
-            github-token: ${{ github.token }}
-            file: coverage/lcov.info
-            format: lcov
-            fail-on-error: false
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: coverallsapp/github-action@v2.3.8
+        with:
+          github-token: ${{ github.token }}
+          file: coverage/lcov.info
+          format: lcov
+          fail-on-error: false
 
   socket-security:
     name: Socket dependency scan
