@@ -1,8 +1,10 @@
 # Slurm View
 
-[![CI](https://github.com/Anish-Chanda/slurm-view/actions/workflows/ci.yml/badge.svg)](https://github.com/Anish-Chanda/slurm-view/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/Anish-Chanda/slurm-view?include_prereleases)](https://github.com/Anish-Chanda/slurm-view/releases)
 [![License](https://img.shields.io/github/license/Anish-Chanda/slurm-view)](LICENSE)
+
+[![CI](https://github.com/Anish-Chanda/slurm-view/actions/workflows/ci.yml/badge.svg)](https://github.com/Anish-Chanda/slurm-view/actions/workflows/ci.yml)
+[![Coverage Status](https://coveralls.io/repos/github/Anish-Chanda/slurm-view/badge.svg?branch=main)](https://coveralls.io/github/Anish-Chanda/slurm-view?branch=main)
 
 Slurm View is an Open OnDemand application for exploring a Slurm cluster without having to piece everything together from command-line tools.
 
