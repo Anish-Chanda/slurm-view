@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DEMO_CONFIG="${SCRIPT_DIR}/../config.d/10-demo.yaml"
 REPO="Anish-Chanda/slurm-view"
 INSTALL_DIR="/opt/slurm-view"
 RELEASES_DIR="${INSTALL_DIR}/releases"
@@ -12,13 +14,54 @@ die() { printf '[slurm-view update] error: %s\n' "$*" >&2; exit 1; }
 
 [[ ${EUID} -eq 0 ]] || die "run as root (sudo ./demo/scripts/update-demo-app.sh)"
 
-for cmd in curl node npm tar sha256sum mktemp systemctl readlink; do
+for cmd in cmp curl install node npm tar sha256sum mktemp systemctl readlink; do
   command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required"
 done
 
 [[ -d "$RELEASES_DIR" ]] || die "missing $RELEASES_DIR"
 [[ -L "$CURRENT" ]] || die "$CURRENT must be a symlink"
 systemctl cat "$SERVICE" >/dev/null || die "missing systemd unit $SERVICE"
+
+DEMO_CONFIG_CHANGED=0
+
+supports_demo_config() {
+  local version=$1
+  local major
+  local minor
+
+  [[ "$version" == main-* ]] && return 0
+  [[ "$version" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || return 1
+
+  major=$((10#${BASH_REMATCH[1]}))
+  minor=$((10#${BASH_REMATCH[2]}))
+  (( major > 1 || (major == 1 && minor >= 2) ))
+}
+
+install_demo_config() {
+  local release_dir=$1
+  local config_dir="${release_dir}/config.d"
+  local target_config="${config_dir}/10-demo.yaml"
+
+  DEMO_CONFIG_CHANGED=0
+  install -d -o root -g root -m 0755 "${config_dir}"
+
+  if [[ -f "${target_config}" ]] && cmp -s -- "$DEMO_CONFIG" "${target_config}"; then
+    chown root:root "${target_config}"
+    chmod 0644 "${target_config}"
+    return 0
+  fi
+
+  install -o root -g root -m 0644 "$DEMO_CONFIG" "$target_config"
+  DEMO_CONFIG_CHANGED=1
+  log "updated demo configuration in $target_config"
+}
+
+restart_service() {
+  log "restarting $SERVICE"
+  systemctl restart "$SERVICE"
+  systemctl is-active --quiet "$SERVICE" \
+    || die "$SERVICE is not active; check journalctl -u $SERVICE"
+}
 
 case "${1:-}" in
   --release|release) MODE=release ;;
@@ -60,8 +103,32 @@ fi
 
 TARGET="${RELEASES_DIR}/${VERSION}"
 PREVIOUS="$(readlink -f "$CURRENT")"
+DEMO_CONFIG_SUPPORTED=0
+if supports_demo_config "$VERSION"; then
+  DEMO_CONFIG_SUPPORTED=1
+  [[ -r "$DEMO_CONFIG" ]] || die "missing demo configuration $DEMO_CONFIG"
+else
+  log "demo configuration requires v1.2.0 or newer; skipping for $VERSION"
+fi
 
 if [[ "$PREVIOUS" == "$TARGET" ]]; then
+  if (( DEMO_CONFIG_SUPPORTED )); then
+    [[ -d "$TARGET" && \
+       -f "$TARGET/app.js" && \
+       -f "$TARGET/dist/server/index.js" && \
+       -f "$TARGET/dist/client/index.html" && \
+       -d "$TARGET/node_modules" ]] \
+      || die "current release directory is incomplete: $TARGET"
+
+    install_demo_config "$TARGET"
+
+    if (( DEMO_CONFIG_CHANGED == 1 )); then
+      log "$VERSION is already deployed; refreshing the demo configuration"
+      restart_service
+      exit 0
+    fi
+  fi
+
   log "$VERSION is already deployed"
   exit 0
 fi
@@ -126,12 +193,21 @@ if [[ ! -d "$TARGET" ]]; then
     printf '%s\n' "$SHA" > "${STAGING}/REVISION"
   fi
 
+  if (( DEMO_CONFIG_SUPPORTED )); then
+    install_demo_config "$STAGING"
+  fi
+
   [[ -f "${STAGING}/app.js" && \
      -f "${STAGING}/package-lock.json" && \
      -f "${STAGING}/dist/server/index.js" && \
      -f "${STAGING}/dist/client/index.html" && \
      -f "${STAGING}/config.d/default.yaml" ]] \
     || die "application files are incomplete"
+
+  if (( DEMO_CONFIG_SUPPORTED )); then
+    [[ -f "${STAGING}/config.d/10-demo.yaml" ]] || \
+      die "demo configuration file is incomplete"
+  fi
 
   if [[ "$MODE" == release ]]; then
     log "installing production dependencies"
@@ -155,6 +231,9 @@ else
      -d "$TARGET/node_modules" ]] \
     || die "existing directory is incomplete: $TARGET"
 
+  if (( DEMO_CONFIG_SUPPORTED )); then
+    install_demo_config "$TARGET"
+  fi
   log "using existing directory: $TARGET"
 fi
 
@@ -163,9 +242,6 @@ ln -s "$TARGET" "$NEXT_LINK"
 mv -Tf "$NEXT_LINK" "$CURRENT"
 NEXT_LINK=""
 
-log "restarting $SERVICE"
-systemctl restart "$SERVICE"
-systemctl is-active --quiet "$SERVICE" \
-  || die "$SERVICE is not active; check journalctl -u $SERVICE"
+restart_service
 
 log "deployed $VERSION (previous: $PREVIOUS)"

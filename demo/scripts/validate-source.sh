@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 WORKLOAD_DIR="${REPO_ROOT}/demo/workload"
 SYSTEMD_DIR="${REPO_ROOT}/demo/systemd"
+DEMO_CONFIG="${REPO_ROOT}/demo/config.d/10-demo.yaml"
+DEMO03_DROPIN="${SYSTEMD_DIR}/slurm-view.service.d/10-demo03.conf"
 
 die() {
   printf '[demo source check] error: %s\n' "$*" >&2
@@ -19,13 +21,23 @@ for script in \
   "${SCRIPT_DIR}/setup.sh" \
   "${SCRIPT_DIR}/check.sh" \
   "${SCRIPT_DIR}/check-topology.sh" \
+  "${SCRIPT_DIR}/check-demo03.sh" \
   "${SCRIPT_DIR}/seed-workload.sh" \
   "${SCRIPT_DIR}/check-workload.sh" \
   "${SCRIPT_DIR}/install-workload-service.sh" \
+  "${SCRIPT_DIR}/update-demo-app.sh" \
+  "${SCRIPT_DIR}/validate-source.sh" \
   "${WORKLOAD_DIR}/workload-spec.sh" \
   "${WORKLOAD_DIR}/steady-job.sh" \
   "${WORKLOAD_DIR}/array-task.sh"; do
   bash -n "${script}" || die "syntax validation failed for ${script}"
+done
+
+for script in \
+  "${SCRIPT_DIR}/validate-source.sh" \
+  "${SCRIPT_DIR}/check-demo03.sh" \
+  "${SCRIPT_DIR}/update-demo-app.sh"; do
+  [[ -x "${script}" ]] || die "${script} must be executable"
 done
 
 source "${SCRIPT_DIR}/demo-identities.sh"
@@ -114,10 +126,18 @@ for script in \
     die "${script} does not source workload-spec.sh"
 done
 
-for unit in \
+[[ "${DEMO_ARRAY_SIZE}" == "128" ]] || \
+  die "DEMO_ARRAY_SIZE should be 128, got ${DEMO_ARRAY_SIZE}"
+[[ "${DEMO_ARRAY_THROTTLE}" == "4" ]] || \
+  die "DEMO_ARRAY_THROTTLE should be 4, got ${DEMO_ARRAY_THROTTLE}"
+
+for file in \
+  "${DEMO_CONFIG}" \
+  "${SCRIPT_DIR}/validate-demo-config.ts" \
+  "${DEMO03_DROPIN}" \
   "${SYSTEMD_DIR}/slurm-view-demo-workload.service" \
   "${SYSTEMD_DIR}/slurm-view-demo-workload.timer"; do
-  [[ -r "${unit}" ]] || die "missing ${unit}"
+  [[ -r "${file}" ]] || die "missing ${file}"
 done
 
 grep -Fq \

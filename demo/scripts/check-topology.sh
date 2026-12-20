@@ -470,6 +470,8 @@ wait_terminal "${LIMITED_ONE}" COMPLETED
 wait_terminal "${LIMITED_TWO}" COMPLETED
 
 log "checking intentional failure accounting"
+# Run briefly so accounting captures elapsed time and usage data for the
+# efficiency API check.
 FAIL_JOB="$(
   submit_as demo03 \
     --account="$(demo_account_for demo03)" \
@@ -477,7 +479,7 @@ FAIL_JOB="$(
     --partition=compute \
     --job-name=expected-failure \
     --time=00:01:00 \
-    --wrap='exit 7'
+    --wrap='sleep 5; exit 7'
 )"
 wait_terminal "${FAIL_JOB}" FAILED
 

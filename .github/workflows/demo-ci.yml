@@ -58,6 +58,35 @@ jobs:
 
           ./demo/scripts/validate-source.sh
 
+      - name: Install Node.js
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sudo dnf install -y nodejs nodejs-npm
+
+          node --version
+          npm --version
+          node -e '
+            const [major] = process.versions.node.split(".").map(Number);
+            if (major < 22) {
+              console.error("Node.js 22 or newer is required");
+              process.exit(1);
+            }
+          '
+
+      - name: Install application dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate demo filter presets
+        run: ./node_modules/.bin/tsx demo/scripts/validate-demo-config.ts
+
+      - name: Build application
+        run: npm run build
+
+      - name: Prune development dependencies
+        run: npm prune --omit=dev --no-audit --no-fund
+
       - name: Install Docker
         shell: bash
         run: |
@@ -276,9 +305,14 @@ jobs:
           test -x demo/scripts/init-accounting.sh
           test -x demo/scripts/check.sh
           test -x demo/scripts/check-topology.sh
+          test -x demo/scripts/check-demo03.sh
+          test -x demo/scripts/update-demo-app.sh
           test -x demo/scripts/seed-workload.sh
           test -x demo/scripts/check-workload.sh
           test -x demo/scripts/install-workload-service.sh
+          test -r demo/scripts/validate-demo-config.ts
+          test -r demo/config.d/10-demo.yaml
+          test -r demo/systemd/slurm-view.service.d/10-demo03.conf
           test -r demo/systemd/slurm-view-demo-workload.service
           test -r demo/systemd/slurm-view-demo-workload.timer
           test -r demo/workload/workload-spec.sh
@@ -293,6 +327,8 @@ jobs:
           bash -n demo/scripts/init-accounting.sh
           bash -n demo/scripts/check.sh
           bash -n demo/scripts/check-topology.sh
+          bash -n demo/scripts/check-demo03.sh
+          bash -n demo/scripts/update-demo-app.sh
           bash -n demo/scripts/seed-workload.sh
           bash -n demo/scripts/check-workload.sh
           bash -n demo/scripts/install-workload-service.sh
@@ -333,6 +369,9 @@ jobs:
           set -euo pipefail
 
           scontrol ping | grep -q 'UP'
+
+          scontrol show config \
+            | grep -Eq '^MinJobAge[[:space:]]*=[[:space:]]*7200 sec$'
 
           JSON_PARSERS="$(scontrol --json=list 2>&1)"
           grep -q 'v0.0.43' <<< "$JSON_PARSERS"
@@ -510,6 +549,59 @@ jobs:
 
           test "${AFTER}" = "${BEFORE}"
           sudo ./demo/scripts/check-workload.sh
+
+      - name: Verify demo03 service behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_DIR="$(sudo mktemp -d /opt/slurm-view-demo-ci.XXXXXX)"
+          cleanup() {
+            sudo rm -rf -- "${APP_DIR}"
+          }
+          trap cleanup EXIT
+
+          sudo chmod 0755 "${APP_DIR}"
+          sudo cp -a \
+            app.js \
+            manifest.yml \
+            package.json \
+            package-lock.json \
+            LICENSE \
+            dist \
+            config.d \
+            node_modules \
+            "${APP_DIR}/"
+          sudo install -o root -g root -m 0644 \
+            demo/config.d/10-demo.yaml \
+            "${APP_DIR}/config.d/10-demo.yaml"
+          sudo chown -R root:root "${APP_DIR}"
+          sudo chmod -R a+rX "${APP_DIR}"
+
+          # Reuse the completed and failed jobs submitted by check-topology.
+          COMPLETED_JOB_ID="$(
+            sudo sacct -a -nP --starttime now-2hours \
+              --name=topology-highmem \
+              --format=JobIDRaw,State \
+              | awk -F'|' '$1 ~ /^[0-9]+$/ && $2 ~ /^COMPLETED/ { print $1 }' \
+              | sort -n \
+              | tail -n 1
+          )"
+          FAILED_JOB_ID="$(
+            sudo sacct -a -nP --starttime now-2hours \
+              --name=expected-failure \
+              --format=JobIDRaw,State \
+              | awk -F'|' '$1 ~ /^[0-9]+$/ && $2 ~ /^FAILED/ { print $1 }' \
+              | sort -n \
+              | tail -n 1
+          )"
+          test -n "${COMPLETED_JOB_ID}"
+          test -n "${FAILED_JOB_ID}"
+
+          sudo ./demo/scripts/check-demo03.sh \
+            --app-dir "${APP_DIR}" \
+            --completed-job "${COMPLETED_JOB_ID}" \
+            --failed-job "${FAILED_JOB_ID}"
 
       - name: Install and verify workload reconciler
         shell: bash
