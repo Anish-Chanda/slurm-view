@@ -96,7 +96,7 @@ jobs:
 
           echo "Installing modules for running kernel: ${RUNNING_KERNEL}"
 
-          sudo dnf install -y dnf-plugins-core kmod
+          sudo dnf install -y dnf-plugins-core kmod iptables-nft
 
           sudo dnf \
           --repofrompath=rocky102-baseos,https://download.rockylinux.org/vault/rocky/10.2/BaseOS/x86_64/os/ \
