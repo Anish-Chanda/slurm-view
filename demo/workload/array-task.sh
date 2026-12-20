@@ -6,7 +6,7 @@ task_id="${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID is required}"
 # Deterministic but varied runtimes keep the array map moving without burning
 # CPU on the physical demo VM. Tasks take roughly 8-18 minutes, and a small
 # fraction fail deliberately so the map contains realistic terminal states.
-# At four concurrent tasks a 256-task generation lasts roughly fourteen hours,
+# At four concurrent tasks a 128-task generation lasts roughly seven hours,
 # which gives the public demo a useful mix without excessive accounting churn.
 duration=$((480 + (task_id * 53) % 601))
 steps=8

@@ -1,0 +1,46 @@
+ui:
+  filters:
+    presets:
+      - id: active-gpu-jobs
+        label: Active GPU Jobs
+        filters:
+          partition: gpu
+          state:
+            - RUNNING
+            - PENDING
+
+      - id: resource-constraints
+        label: Resource Constraints
+        filters:
+          state: PENDING
+          stateReason:
+            - Resources
+            - 'Assoc*'
+            - 'QOS*'
+
+      - id: research-jobs
+        label: Research Jobs
+        filters:
+          account:
+            - proteins
+            - chemistry
+            - climate
+            - ai
+
+      - id: teaching-jobs
+        label: Teaching Jobs
+        filters:
+          account:
+            - cfd101
+            - ml101
+
+      - id: unsuccessful-jobs
+        label: Unsuccessful Jobs
+        filters:
+          state:
+            - FAILED
+            - TIMEOUT
+            - CANCELLED
+            - OUT_OF_MEMORY
+            - NODE_FAIL
+            - PREEMPTED

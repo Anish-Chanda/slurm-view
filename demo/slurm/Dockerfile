@@ -31,7 +31,7 @@ RUN set -eux; \
     rm -f /tmp/demo-identities.sh; \
     dnf install -y \
       "https://repos.openhpc.community/OpenHPC/${OPENHPC_MAJOR}/EL_${ROCKY_MAJOR}/x86_64/ohpc-release-${OPENHPC_MAJOR}-1.el${ROCKY_MAJOR}.x86_64.rpm"; \
-    dnf install -y \
+    dnf install -y --setopt=epel.excludepkgs='slurm*' \
       munge \
       python3 \
       "slurm-ohpc-${SLURM_VERSION}-${SLURM_RELEASE}.x86_64" \

@@ -118,7 +118,7 @@ active_slot_ids() {
 
   # %F is the array master id for arrays and the ordinary job id otherwise.
   # Do not use --array here: pending array elements are intentionally
-  # compressed so discovery stays cheap even for the 256-task sweep.
+  # compressed so discovery stays cheap for the large sweep.
   squeue -a -h -o '%F|%k' \
     | awk -F'|' -v comment="${comment}" '$2 == comment { print $1 }' \
     | sort -u
